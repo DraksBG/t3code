@@ -27,7 +27,28 @@ pub const IMPLEMENTED_ASYNC: &[&str] = &[
     "checkForUpdate",
     "downloadUpdate",
     "installUpdate",
+    "pickProjectFavicon",
+    "pickThemeFiles",
 ];
+
+/// packages/shared PROJECT_FAVICON_EXTENSIONS (image previews plus .icns); a test keeps it in sync.
+pub const PROJECT_FAVICON_EXTENSIONS: &[&str] = &[
+    "avif", "bmp", "gif", "ico", "heic", "heif", "jpeg", "jpg", "png", "svg", "tif", "tiff", "webp", "icns",
+];
+const PICKED_THEME_FILE_MAX_BYTES: u64 = 256 * 1024;
+
+/// Upstream pickThemeFiles: oversized or unreadable files come back with empty text.
+pub fn picked_theme_file(path: &std::path::Path) -> Value {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    match std::fs::metadata(path) {
+        Ok(meta) if meta.len() > PICKED_THEME_FILE_MAX_BYTES => json!({ "name": name, "size": meta.len(), "text": "" }),
+        Ok(meta) => match std::fs::read_to_string(path) {
+            Ok(text) => json!({ "name": name, "size": meta.len(), "text": text }),
+            Err(_) => json!({ "name": name, "size": 0, "text": "" }),
+        },
+        Err(_) => json!({ "name": name, "size": 0, "text": "" }),
+    }
+}
 
 fn runtime_arch(arch: &str) -> &'static str {
     match arch {
@@ -161,6 +182,36 @@ pub async fn bridge_call(
             let picked = rx.await.map_err(|e| e.to_string())?;
             Ok(picked.map_or(Value::Null, |p| json!(p.display().to_string())))
         }
+        "pickProjectFavicon" => {
+            let initial = arg(&args, 0).as_str().map(PathBuf::from);
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let mut dialog = window.app_handle().dialog().file().add_filter("Images", PROJECT_FAVICON_EXTENSIONS);
+            if let Some(path) = initial {
+                dialog = if path.is_dir() { dialog.set_directory(path) } else { dialog.set_file_name(path.display().to_string()) };
+            }
+            dialog.set_parent(&window).pick_file(move |picked| {
+                let _ = tx.send(picked.and_then(|p| p.into_path().ok()));
+            });
+            let picked = rx.await.map_err(|e| e.to_string())?;
+            Ok(picked.map_or(Value::Null, |p| json!(p.display().to_string())))
+        }
+        "pickThemeFiles" => {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let mut dialog = window.app_handle().dialog().file().add_filter("JSON", &["json"]);
+            let extensions = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".vscode/extensions");
+            if extensions.is_dir() {
+                dialog = dialog.set_directory(extensions);
+            }
+            dialog.set_parent(&window).pick_files(move |picked| {
+                let paths: Vec<PathBuf> = picked.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).collect();
+                let _ = tx.send(paths);
+            });
+            let paths = rx.await.map_err(|e| e.to_string())?;
+            if paths.is_empty() {
+                return Ok(Value::Null);
+            }
+            Ok(Value::Array(paths.iter().map(|p| picked_theme_file(p)).collect()))
+        }
         "setNotificationBadge" => {
             let count = arg(&args, 0).get("count").and_then(Value::as_i64).unwrap_or(0);
             window.set_badge_count((count > 0).then_some(count)).map_err(|e| e.to_string())?;
@@ -227,6 +278,34 @@ mod tests {
         assert!(safe_external_url("file:///etc/passwd").is_none());
         assert!(safe_external_url("javascript:alert(1)").is_none());
         assert!(safe_external_url("not a url").is_none());
+    }
+
+    #[test]
+    fn favicon_extensions_match_upstream_shared_list() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let preview = std::fs::read_to_string(root.join("packages/shared/src/mediaPreview.ts")).unwrap();
+        let start = preview.find("WORKSPACE_IMAGE_PREVIEW_EXTENSIONS = [").unwrap();
+        let block = &preview[start..start + preview[start..].find("] as const").unwrap()];
+        let mut upstream: Vec<String> = block.split('"').skip(1).step_by(2).map(|e| e.trim_start_matches('.').to_owned()).collect();
+        let favicon = std::fs::read_to_string(root.join("packages/shared/src/projectFavicon.ts")).unwrap();
+        assert!(favicon.contains("[...WORKSPACE_IMAGE_PREVIEW_EXTENSIONS, \".icns\"]"), "upstream favicon list changed shape");
+        upstream.push("icns".into());
+        assert_eq!(PROJECT_FAVICON_EXTENSIONS, upstream.iter().map(String::as_str).collect::<Vec<_>>().as_slice());
+    }
+
+    #[test]
+    fn theme_files_follow_upstream_size_rules() {
+        let dir = std::env::temp_dir().join(format!("rscode-theme-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let small = dir.join("small.json");
+        std::fs::write(&small, "{}").unwrap();
+        let big = dir.join("big.json");
+        std::fs::write(&big, vec![b' '; (PICKED_THEME_FILE_MAX_BYTES + 1) as usize]).unwrap();
+        assert_eq!(picked_theme_file(&small), json!({ "name": "small.json", "size": 2, "text": "{}" }));
+        assert_eq!(picked_theme_file(&big)["text"], "");
+        assert_eq!(picked_theme_file(&big)["size"], PICKED_THEME_FILE_MAX_BYTES + 1);
+        assert_eq!(picked_theme_file(&dir.join("missing.json")), json!({ "name": "missing.json", "size": 0, "text": "" }));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Field set of upstream DesktopUpdateStateSchema (required keys).

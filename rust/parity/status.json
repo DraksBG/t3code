@@ -200,6 +200,16 @@
       "status": "unverified",
       "rust": "rust/desktop/src/bridge.rs",
       "note": "updater disabled, as upstream without an updater"
+    },
+    "pickProjectFavicon": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": ""
+    },
+    "pickThemeFiles": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": ""
     }
   },
   "server": {}

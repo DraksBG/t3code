@@ -6,7 +6,7 @@ Source of truth: upstream TypeScript at the merged commit. Regenerate after ever
 | Surface | Total | Rust | Rust, unverified | Node via gateway | TODO | n/a macOS | Deferred |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Server RPC methods | 274 | 0 | 0 | 274 | 0 | 0 | 0 |
-| Desktop bridge members | 86 | 0 | 25 | 0 | 42 | 4 | 15 |
+| Desktop bridge members | 86 | 0 | 27 | 0 | 40 | 4 | 15 |
 | Desktop IPC channels | 147 | | | | | | |
 | SQLite migrations | 133 | | | | | | |
 
@@ -73,8 +73,8 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 | `setWslOnly` | n/a on macOS |  | Windows/WSL only |
 | `pickFolder` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `toLocalBackendPath` | TODO |  |  |
-| `pickProjectFavicon` | TODO |  |  |
-| `pickThemeFiles` | TODO |  |  |
+| `pickProjectFavicon` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
+| `pickThemeFiles` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `setTheme` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `showContextMenu` | TODO |  |  |
 | `receiveProviderAuthCallback` | TODO |  |  |
