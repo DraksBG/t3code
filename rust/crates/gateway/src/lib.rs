@@ -7,7 +7,7 @@
 mod native;
 mod ws;
 
-pub use native::{ForceNode, NativeMethod, Registry, ResponseSink};
+pub use native::{native_registry, ForceNode, NativeMethod, Registry, ResponseSink, BYTE_WINDOWED_STREAMS, COUNT_WINDOWED_STREAMS};
 
 use axum::body::Body;
 use axum::extract::ws::WebSocketUpgrade;
@@ -43,6 +43,24 @@ struct Inner {
 pub enum GatewayError {
     #[error("upstream must be an http:// URL with a host, got {0}")]
     BadUpstream(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ack_window_parses_like_upstream() {
+        let w = |q: &str| socket_ack_window(&format!("/ws{q}").parse().unwrap());
+        assert_eq!(w(""), 1);
+        assert_eq!(w("?ackWindow=4&frameParts=1"), 4);
+        assert_eq!(w("?frameParts=1&ackWindow=2"), 2);
+        assert_eq!(w("?ackWindow=99"), 4);
+        assert_eq!(w("?ackWindow=0"), 1);
+        assert_eq!(w("?ackWindow=-3"), 1);
+        assert_eq!(w("?ackWindow=4x"), 1);
+        assert_eq!(w("?ackWindow=99999999999999999999999"), 4);
+    }
 }
 
 impl Gateway {
@@ -92,6 +110,18 @@ fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
 
 fn path_and_query(uri: &Uri) -> &str {
     uri.path_and_query().map_or("/", |pq| pq.as_str())
+}
+
+/// The client's negotiated `ackWindow` query parameter, parsed as upstream's
+/// `parseSocketAckWindow`: digits only, clamped to 1..=MAX_SOCKET_ACK_WINDOW (4).
+pub fn socket_ack_window(uri: &Uri) -> usize {
+    uri.query()
+        .into_iter()
+        .flat_map(|q| q.split('&'))
+        .find_map(|pair| pair.strip_prefix("ackWindow="))
+        .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|v| v.parse::<usize>().ok().or(Some(usize::MAX)))
+        .map_or(1, |n| n.clamp(1, 4))
 }
 
 async fn entry(State(gateway): State<Gateway>, request: Request<Body>) -> Response<Body> {
@@ -162,6 +192,10 @@ async fn websocket(gateway: Gateway, request: Request<Body>) -> Response<Body> {
             let (p, body) = refused.into_parts();
             let mut response = Response::new(Body::from(body.unwrap_or_default()));
             *response.status_mut() = p.status;
+            *response.headers_mut() = p.headers;
+            for name in HOP_BY_HOP {
+                response.headers_mut().remove(name);
+            }
             return response;
         }
         Err(e) => return bad_gateway(e),
@@ -179,7 +213,8 @@ async fn websocket(gateway: Gateway, request: Request<Body>) -> Response<Body> {
         Some(p) => upgrade.protocols([p]),
         None => upgrade,
     };
-    let mut response = upgrade.on_upgrade(move |client| ws::pump(gateway, client, upstream));
+    let ack_window = socket_ack_window(&parts.uri);
+    let mut response = upgrade.on_upgrade(move |client| ws::pump(gateway, client, upstream, ack_window));
     response.headers_mut().insert(HeaderName::from_static("x-rscode-gateway"), HeaderValue::from_static("1"));
     response
 }

@@ -75,7 +75,17 @@ async fn fake_upstream() -> Upstream {
                 while let Some(Ok(msg)) = ws.next().await {
                     if let Message::Text(t) = msg {
                         frames_tx.send(t.to_string()).unwrap();
-                        ws.send(Message::Text(format!("upstream:{t}").into())).await.unwrap();
+                        match t.as_str() {
+                            // A frame split into parts, as upstream sends large frames.
+                            "SPLIT" => {
+                                ws.send(Message::Text("\u{1e}part-a".into())).await.unwrap();
+                                tokio::time::sleep(Duration::from_millis(300)).await;
+                                ws.send(Message::Text("part-b".into())).await.unwrap();
+                            }
+                            // The server process dies without a close handshake.
+                            "DIE" => return,
+                            _ => ws.send(Message::Text(format!("upstream:{t}").into())).await.unwrap(),
+                        }
                     }
                 }
             });
@@ -93,14 +103,33 @@ async fn start_gateway(upstream: SocketAddr, force_node: ForceNode, registry: Re
     addr
 }
 
+struct Many;
+#[async_trait]
+impl NativeMethod for Many {
+    async fn call(&self, _request: wire::Request, sink: ResponseSink) {
+        for i in 0..12 {
+            sink.chunk(&[json!(i)]).await;
+        }
+        sink.succeed_void().await;
+    }
+}
+
 fn registry() -> Registry {
-    Registry::new().register("test.echo", Echo).register("test.count", Count).register("test.forever", Forever)
+    Registry::new()
+        .register("test.echo", Echo)
+        .register("test.count", Count)
+        .register("test.forever", Forever)
+        .register("test.many", Many)
 }
 
 type Client = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
 async fn connect(gateway: SocketAddr) -> Client {
-    let mut req = format!("ws://{gateway}/ws?token=abc").into_client_request().unwrap();
+    connect_query(gateway, "token=abc").await
+}
+
+async fn connect_query(gateway: SocketAddr, query: &str) -> Client {
+    let mut req = format!("ws://{gateway}/ws?{query}").into_client_request().unwrap();
     req.headers_mut().insert("sec-websocket-protocol", HeaderValue::from_static("t3, other"));
     let (ws, resp) = tokio_tungstenite::connect_async(req).await.unwrap();
     assert_eq!(resp.headers().get("sec-websocket-protocol").unwrap(), "t3");
@@ -252,4 +281,140 @@ async fn http_request(addr: SocketAddr, method: &str, path: &str, auth: Option<&
     let (head, body) = buf.split_once("\r\n\r\n").unwrap();
     let status = head.split_whitespace().nth(1).unwrap().parse().unwrap();
     (status, head.to_ascii_lowercase(), body.to_owned())
+}
+
+
+#[tokio::test]
+async fn discard_gets_one_void_exit_and_nothing_else() {
+    let up = fake_upstream().await;
+    let gw = start_gateway(up.addr, ForceNode::None, registry()).await;
+    let mut ws = connect(gw).await;
+    ws.send(Message::Text(r#"{"_tag":"Request","id":"4","tag":"test.echo","payload":1,"headers":[],"discard":true}"#.into())).await.unwrap();
+    let v: Value = serde_json::from_str(&next_text(&mut ws).await).unwrap();
+    assert_eq!(v, json!({"_tag":"Exit","requestId":"4","exit":{"_tag":"Success"}}));
+    assert!(tokio::time::timeout(Duration::from_millis(200), ws.next()).await.is_err(), "no handler output after the ack");
+}
+
+#[tokio::test]
+async fn notifications_get_no_reply() {
+    let up = fake_upstream().await;
+    let gw = start_gateway(up.addr, ForceNode::None, registry()).await;
+    let mut ws = connect(gw).await;
+    ws.send(Message::Text(r#"{"_tag":"Request","id":"6","tag":"test.echo","payload":1,"headers":[],"isNotification":true}"#.into())).await.unwrap();
+    assert!(tokio::time::timeout(Duration::from_millis(200), ws.next()).await.is_err());
+}
+
+#[tokio::test]
+async fn negotiated_ack_window_matches_upstream_output_window() {
+    let up = fake_upstream().await;
+    let gw = start_gateway(up.addr, ForceNode::None, registry()).await;
+    let mut ws = connect_query(gw, "token=abc&ackWindow=4&frameParts=1").await;
+    ws.send(Message::Text(r#"{"_tag":"Request","id":"9","tag":"test.many","payload":null,"headers":[]}"#.into())).await.unwrap();
+    // Eight chunks flow without any Ack (MAX_PENDING_CHUNKS), then the stream waits.
+    for i in 0..8 {
+        let v: Value = serde_json::from_str(&next_text(&mut ws).await).unwrap();
+        assert_eq!(v["values"][0], i);
+    }
+    assert!(tokio::time::timeout(Duration::from_millis(150), ws.next()).await.is_err(), "ninth chunk must wait");
+    // One Ack retires a window of four.
+    ws.send(Message::Text(r#"{"_tag":"Ack","requestId":"9"}"#.into())).await.unwrap();
+    for i in 8..12 {
+        let v: Value = serde_json::from_str(&next_text(&mut ws).await).unwrap();
+        assert_eq!(v["values"][0], i);
+    }
+    // The window is full again; Effect waits for the last chunk's Ack before Exit.
+    assert!(tokio::time::timeout(Duration::from_millis(150), ws.next()).await.is_err(), "Exit must wait for the Ack");
+    ws.send(Message::Text(r#"{"_tag":"Ack","requestId":"9"}"#.into())).await.unwrap();
+    let v: Value = serde_json::from_str(&next_text(&mut ws).await).unwrap();
+    assert_eq!(v, json!({"_tag":"Exit","requestId":"9","exit":{"_tag":"Success"}}));
+}
+
+#[tokio::test]
+async fn native_frames_never_split_upstream_frame_parts() {
+    let up = fake_upstream().await;
+    let gw = start_gateway(up.addr, ForceNode::None, registry()).await;
+    let mut ws = connect(gw).await;
+    ws.send(Message::Text("SPLIT".into())).await.unwrap();
+    assert_eq!(next_text(&mut ws).await, "\u{1e}part-a");
+    ws.send(Message::Text(r#"{"_tag":"Request","id":"1","tag":"test.echo","payload":null,"headers":[]}"#.into())).await.unwrap();
+    assert_eq!(next_text(&mut ws).await, "part-b", "the native reply must wait for the last part");
+    let v: Value = serde_json::from_str(&next_text(&mut ws).await).unwrap();
+    assert_eq!(v["requestId"], "1");
+}
+
+#[tokio::test]
+async fn upstream_dying_closes_the_client_with_1011() {
+    let up = fake_upstream().await;
+    let gw = start_gateway(up.addr, ForceNode::None, registry()).await;
+    let mut ws = connect(gw).await;
+    ws.send(Message::Text("DIE".into())).await.unwrap();
+    let msg = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            match ws.next().await {
+                Some(Ok(Message::Close(frame))) => return frame,
+                Some(Ok(_)) => continue,
+                _ => return None,
+            }
+        }
+    })
+    .await
+    .expect("client must be closed promptly");
+    assert_eq!(u16::from(msg.expect("close frame").code), 1011);
+}
+
+#[tokio::test]
+async fn reused_request_id_aborts_the_previous_handler() {
+    let mut up = fake_upstream().await;
+    let gw = start_gateway(up.addr, ForceNode::None, registry()).await;
+    let mut ws = connect(gw).await;
+    let req = r#"{"_tag":"Request","id":"5","tag":"test.forever","payload":null,"headers":[]}"#;
+    ws.send(Message::Text(req.into())).await.unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&next_text(&mut ws).await).unwrap()["_tag"], "Chunk");
+    ws.send(Message::Text(req.into())).await.unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&next_text(&mut ws).await).unwrap()["_tag"], "Chunk");
+    ws.send(Message::Text(r#"{"_tag":"Interrupt","requestId":"5","interruptors":[]}"#.into())).await.unwrap();
+    let v: Value = serde_json::from_str(&next_text(&mut ws).await).unwrap();
+    assert_eq!(v["exit"]["cause"][0]["_tag"], "Interrupt");
+    assert!(tokio::time::timeout(Duration::from_millis(200), ws.next()).await.is_err(), "exactly one interrupt exit");
+    assert!(up.frames.try_recv().is_err());
+}
+
+/// The window lists mirror upstream; fail loudly when upstream changes them.
+#[test]
+fn window_lists_match_upstream_sources() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
+    let rpc = read("packages/contracts/src/rpc.ts");
+    let orch = read("packages/contracts/src/orchestrationV2.ts");
+    let value_of = |source: &str, key: &str| {
+        let line = source.lines().find(|l| l.trim_start().starts_with(&format!("{key}:"))).unwrap_or_else(|| panic!("{key} not found"));
+        line.split('"').nth(1).unwrap().to_owned()
+    };
+    let output = read("apps/server/src/terminal/OutputProtocol.ts");
+    let block = &output[output.find("COUNT_WINDOWED_STREAMS").unwrap()..];
+    let block = &block[..block.find("]);").unwrap()];
+    let mut count: Vec<String> = block
+        .lines()
+        .filter_map(|l| l.trim().strip_suffix(','))
+        .map(|entry| match entry.split_once('.') {
+            Some(("WS_METHODS", key)) => value_of(&rpc, key),
+            Some(("ORCHESTRATION_V2_WS_METHODS", key)) => value_of(&orch, key),
+            _ => panic!("unexpected entry {entry}"),
+        })
+        .collect();
+    count.sort();
+    let mut ours: Vec<String> = gateway::COUNT_WINDOWED_STREAMS.iter().map(|s| s.to_string()).collect();
+    ours.sort();
+    assert_eq!(ours, count, "COUNT_WINDOWED_STREAMS drifted from upstream");
+
+    let shared = read("packages/shared/src/socketFrameParts.ts");
+    let block = &shared[shared.find("SOCKET_BYTE_WINDOWED_STREAMS").unwrap()..];
+    let block = &block[..block.find("]);").unwrap()];
+    let bytes: Vec<String> = block
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("WS_METHODS.").and_then(|k| k.strip_suffix(',')))
+        .map(|k| value_of(&rpc, k))
+        .collect();
+    assert_eq!(gateway::BYTE_WINDOWED_STREAMS, bytes.iter().map(String::as_str).collect::<Vec<_>>().as_slice());
+    assert!(shared.contains(r#"const PART_PREFIX = "\u001e";"#), "frame part prefix changed upstream");
 }

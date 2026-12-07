@@ -1,4 +1,4 @@
-use gateway::{ForceNode, Gateway, GatewayConfig, Registry};
+use gateway::{ForceNode, Gateway, GatewayConfig};
 use std::net::SocketAddr;
 
 fn arg(name: &str) -> Option<String> {
@@ -25,7 +25,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         upstream: upstream.parse()?,
         force_node: ForceNode::parse(&std::env::var("RSCODE_FORCE_NODE").unwrap_or_default()),
     };
-    let app = Gateway::new(config, Registry::new())?.router();
+    let app = Gateway::new(config, gateway::native_registry())?.router();
     let listener = tokio::net::TcpListener::bind(listen).await?;
     // The desktop shell reads this line to learn the port.
     println!("rscode-gateway listening on http://{}", listener.local_addr()?);

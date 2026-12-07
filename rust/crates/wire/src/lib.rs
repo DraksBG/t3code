@@ -119,6 +119,16 @@ pub fn exit_success(request_id: &RequestId, value: &impl Serialize) -> String {
     .to_string()
 }
 
+/// `Exit.void` as Effect encodes it: the undefined value is dropped by
+/// JSON.stringify, so there is no `value` key. Void methods must use this.
+pub fn exit_void(request_id: &RequestId) -> String {
+    serde_json::json!({ "_tag": "Exit", "requestId": request_id, "exit": { "_tag": "Success" } }).to_string()
+}
+
+/// Upstream splits server frames longer than one part into consecutive
+/// frames prefixed with this character (packages/shared socketFrameParts.ts).
+pub const FRAME_PART_PREFIX: char = '\u{1e}';
+
 /// A typed failure: `error` must match the method's declared error schema.
 pub fn exit_fail(request_id: &RequestId, error: &impl Serialize) -> String {
     serde_json::json!({
