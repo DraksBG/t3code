@@ -11,6 +11,7 @@ mod auth;
 mod backend;
 mod bridge;
 mod catalog;
+mod theme;
 mod token;
 
 use backend::{BackendSpec, Bootstrap, Supervisor};
@@ -227,6 +228,10 @@ fn main() {
         upstream = spec_members,
         "desktopBridge members implemented in Rust"
     );
+
+    if let Err(e) = theme::seed(&home) {
+        tracing::warn!(error = %e, "could not install the Liquid Glass theme");
+    }
 
     let node = resolve_node().unwrap_or_else(|e| fatal(&e));
     let entry = env_path("RSCODE_SERVER_ENTRY").unwrap_or_else(|| repo_root().join("apps/server/dist/bin.mjs"));
