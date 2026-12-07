@@ -170,6 +170,36 @@
       "status": "unverified",
       "rust": "rust/desktop/src/bridge.rs",
       "note": ""
+    },
+    "setTheme": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": ""
+    },
+    "getUpdateState": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": "updater disabled, as upstream without an updater"
+    },
+    "setUpdateChannel": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": "updater disabled, as upstream without an updater"
+    },
+    "checkForUpdate": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": "updater disabled, as upstream without an updater"
+    },
+    "downloadUpdate": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": "updater disabled, as upstream without an updater"
+    },
+    "installUpdate": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": "updater disabled, as upstream without an updater"
     }
   },
   "server": {}

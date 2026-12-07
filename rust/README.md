@@ -4,6 +4,8 @@ Plan: [docs/PLAN.md](docs/PLAN.md). Progress: [docs/PARITY.md](docs/PARITY.md). 
 
 ## One-time setup on the Mac
 
+Quick path: `cd ~/Developer/t3code-rs && rust/tools/mac-setup.sh` checks the tools below, builds everything, runs the tests and records the parity goldens. Manual steps:
+
 ```sh
 xcode-select --install                       # if not installed
 curl https://sh.rustup.rs -sSf | sh          # Rust toolchain

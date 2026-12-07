@@ -6,7 +6,7 @@ Source of truth: upstream TypeScript at the merged commit. Regenerate after ever
 | Surface | Total | Rust | Rust, unverified | Node via gateway | TODO | n/a macOS | Deferred |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Server RPC methods | 274 | 0 | 0 | 274 | 0 | 0 | 0 |
-| Desktop bridge members | 86 | 0 | 19 | 0 | 48 | 4 | 15 |
+| Desktop bridge members | 86 | 0 | 25 | 0 | 42 | 4 | 15 |
 | Desktop IPC channels | 147 | | | | | | |
 | SQLite migrations | 133 | | | | | | |
 
@@ -75,7 +75,7 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 | `toLocalBackendPath` | TODO |  |  |
 | `pickProjectFavicon` | TODO |  |  |
 | `pickThemeFiles` | TODO |  |  |
-| `setTheme` | TODO |  |  |
+| `setTheme` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `showContextMenu` | TODO |  |  |
 | `receiveProviderAuthCallback` | TODO |  |  |
 | `cancelProviderAuthCallback` | TODO |  |  |
@@ -92,11 +92,11 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 | `getWindowFullscreenState` | Rust (unverified on macOS) | `rust/desktop/bridge.js` |  |
 | `onWindowFullscreenStateChange` | TODO |  |  |
 | `getWindowZoomFactor` | Rust (unverified on macOS) | `rust/desktop/bridge.js` | always 1; zoom not wired |
-| `getUpdateState` | TODO |  |  |
-| `setUpdateChannel` | TODO |  |  |
-| `checkForUpdate` | TODO |  |  |
-| `downloadUpdate` | TODO |  |  |
-| `installUpdate` | TODO |  |  |
+| `getUpdateState` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | updater disabled, as upstream without an updater |
+| `setUpdateChannel` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | updater disabled, as upstream without an updater |
+| `checkForUpdate` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | updater disabled, as upstream without an updater |
+| `downloadUpdate` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | updater disabled, as upstream without an updater |
+| `installUpdate` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | updater disabled, as upstream without an updater |
 | `onUpdateState` | TODO |  |  |
 | `cliCommand` | TODO |  |  |
 | `webLinks` | TODO |  |  |

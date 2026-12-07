@@ -21,7 +21,52 @@ pub const IMPLEMENTED_ASYNC: &[&str] = &[
     "setNotificationBadge",
     "getClientSettings",
     "setClientSettings",
+    "setTheme",
+    "getUpdateState",
+    "setUpdateChannel",
+    "checkForUpdate",
+    "downloadUpdate",
+    "installUpdate",
 ];
+
+fn runtime_arch(arch: &str) -> &'static str {
+    match arch {
+        "aarch64" => "arm64",
+        "x86_64" => "x64",
+        _ => "other",
+    }
+}
+
+fn running_under_rosetta() -> bool {
+    std::process::Command::new("sysctl")
+        .args(["-n", "sysctl.proc_translated"])
+        .output()
+        .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "1")
+}
+
+/// Upstream's `createInitialDesktopUpdateState` for a build without an updater.
+pub fn disabled_update_state(channel: &str) -> Value {
+    let translated = running_under_rosetta();
+    let app_arch = runtime_arch(std::env::consts::ARCH);
+    json!({
+        "enabled": false,
+        "status": "disabled",
+        "channel": channel,
+        "currentVersion": env!("CARGO_PKG_VERSION"),
+        "hostArch": if translated { "arm64" } else { app_arch },
+        "appArch": app_arch,
+        "runningUnderArm64Translation": translated,
+        "availableVersion": null,
+        "downloadedVersion": null,
+        "releaseNotes": [],
+        "omittedReleaseCount": 0,
+        "downloadPercent": null,
+        "checkedAt": null,
+        "message": null,
+        "errorContext": null,
+        "canRetry": false,
+    })
+}
 
 /// Sync members bridge.js answers from the startup snapshot.
 pub const IMPLEMENTED_SYNC: &[&str] = &[
@@ -42,11 +87,17 @@ pub struct Shell {
     pub bootstrap_token: String,
     pub state_dir: PathBuf,
     bearer: Mutex<Option<String>>,
+    update_channel: Mutex<String>,
 }
 
 impl Shell {
     pub fn new(backend_http_url: String, bootstrap_token: String, state_dir: PathBuf) -> Self {
-        Self { backend_http_url, bootstrap_token, state_dir, bearer: Mutex::new(None) }
+        let channel = std::fs::read_to_string(state_dir.join("desktop/update-channel"))
+            .ok()
+            .map(|c| c.trim().to_owned())
+            .filter(|c| c == "latest" || c == "nightly")
+            .unwrap_or_else(|| "latest".to_owned());
+        Self { backend_http_url, bootstrap_token, state_dir, bearer: Mutex::new(None), update_channel: Mutex::new(channel) }
     }
 
     fn client_settings_path(&self) -> PathBuf {
@@ -130,6 +181,37 @@ pub async fn bridge_call(
             std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }
+        "setTheme" => {
+            let theme = match arg(&args, 0).as_str() {
+                Some("light") => Some(tauri::Theme::Light),
+                Some("dark") => Some(tauri::Theme::Dark),
+                Some("system") => None,
+                other => return Err(format!("invalid theme {other:?}")),
+            };
+            window.set_theme(theme).map_err(|e| e.to_string())?;
+            Ok(Value::Null)
+        }
+        // rscode ships no auto-updater: answer exactly as upstream does when its updater is off.
+        "getUpdateState" => Ok(disabled_update_state(&shell.update_channel.lock().await)),
+        "setUpdateChannel" => {
+            let channel = match arg(&args, 0).as_str() {
+                Some(c @ ("latest" | "nightly")) => c.to_owned(),
+                other => return Err(format!("invalid update channel {other:?}")),
+            };
+            let path = shell.state_dir.join("desktop/update-channel");
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&path, &channel).map_err(|e| e.to_string())?;
+            *shell.update_channel.lock().await = channel.clone();
+            Ok(disabled_update_state(&channel))
+        }
+        "checkForUpdate" => Ok(json!({ "checked": false, "state": disabled_update_state(&shell.update_channel.lock().await) })),
+        "downloadUpdate" | "installUpdate" => Ok(json!({
+            "accepted": false,
+            "completed": false,
+            "state": disabled_update_state(&shell.update_channel.lock().await),
+        })),
         other => Err(format!("rscode: desktopBridge.{other} is not implemented yet")),
     }
 }
@@ -145,6 +227,23 @@ mod tests {
         assert!(safe_external_url("file:///etc/passwd").is_none());
         assert!(safe_external_url("javascript:alert(1)").is_none());
         assert!(safe_external_url("not a url").is_none());
+    }
+
+    /// Field set of upstream DesktopUpdateStateSchema (required keys).
+    #[test]
+    fn disabled_update_state_has_upstream_fields() {
+        let state = disabled_update_state("latest");
+        let keys: Vec<&str> = state.as_object().unwrap().keys().map(String::as_str).collect();
+        for key in [
+            "enabled", "status", "channel", "currentVersion", "hostArch", "appArch", "runningUnderArm64Translation",
+            "availableVersion", "downloadedVersion", "releaseNotes", "omittedReleaseCount", "downloadPercent",
+            "checkedAt", "message", "errorContext", "canRetry",
+        ] {
+            assert!(keys.contains(&key), "missing {key}");
+        }
+        assert_eq!(keys.len(), 16, "no extra keys beyond the schema");
+        assert_eq!(state["status"], "disabled");
+        assert!(["arm64", "x64", "other"].contains(&state["appArch"].as_str().unwrap()));
     }
 
     /// Every member this shell claims must exist upstream, and the spec the
