@@ -74,8 +74,9 @@ pub fn serve(root: &Path, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
 mod tests {
     use super::*;
 
-    fn site() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rscode-assets-{}", std::process::id()));
+    /// Each test gets its own directory: tests run in parallel.
+    fn site(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rscode-assets-{}-{name}", std::process::id()));
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::write(dir.join("index.html"), "<html>app</html>").unwrap();
         std::fs::write(dir.join("assets/app.js"), "console.log(1)").unwrap();
@@ -89,7 +90,7 @@ mod tests {
 
     #[test]
     fn serves_files_with_mime_and_csp() {
-        let root = site();
+        let root = site("mime");
         let r = get(&root, "/assets/app.js", "*/*");
         assert_eq!(r.status(), 200);
         assert!(r.headers()["content-type"].to_str().unwrap().contains("javascript"));
@@ -98,7 +99,7 @@ mod tests {
 
     #[test]
     fn app_routes_fall_back_to_index_but_chunks_do_not() {
-        let root = site();
+        let root = site("fallback");
         assert_eq!(get(&root, "/settings/general", "text/html").body(), b"<html>app</html>");
         assert_eq!(get(&root, "/threads/abc", "*/*").body(), b"<html>app</html>");
         assert_eq!(get(&root, "/assets/missing.js", "*/*").status(), 404);
@@ -106,7 +107,7 @@ mod tests {
 
     #[test]
     fn path_traversal_is_refused() {
-        let root = site();
+        let root = site("traversal");
         assert_eq!(get(&root, "/../etc/passwd", "*/*").status(), 404);
         assert_eq!(get(&root, "/%2e%2e/etc/passwd", "*/*").status(), 404);
     }
