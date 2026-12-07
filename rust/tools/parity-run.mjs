@@ -38,27 +38,41 @@ const PATTERNS = [
   [/localhost:\d+/g, "localhost:<port>"],
 ];
 
-export function normalise(value, ctx) {
+const TIME_KEY = /(At|Ms|Time|Timestamp)$/;
+
+export function normalise(value, ctx, key = "") {
   if (typeof value === "string") {
     let s = value;
     for (const [from, to] of ctx.replacements) s = s.split(from).join(to);
     for (const [re, to] of PATTERNS) s = s.replace(re, to);
     return s;
   }
-  if (Array.isArray(value)) return value.map((v) => normalise(v, ctx));
+  if (Array.isArray(value)) return value.map((v) => normalise(v, ctx, key));
   if (value && typeof value === "object") {
     const out = {};
-    for (const key of Object.keys(value).sort()) {
-      out[key] = ctx.volatileKeys.has(key) ? `<${key}>` : normalise(value[key], ctx);
+    for (const k of Object.keys(value).sort()) {
+      out[k] = ctx.volatileKeys.has(k) ? `<${k}>` : normalise(value[k], ctx, k);
     }
     return out;
   }
-  // Durations and epoch millis differ run to run.
-  if (typeof value === "number" && value > 1_500_000_000_000) return "<epoch-ms>";
+  // Epoch millis differ run to run, but only time-named fields are masked.
+  if (typeof value === "number" && value > 1_500_000_000_000 && TIME_KEY.test(key)) return "<epoch-ms>";
   return value;
 }
 
 // ---------- process helpers ----------
+// Same list as rust/desktop/src/backend.rs SCRUBBED_ENV: these override the
+// bootstrap and could point a test server at the live ~/.t3 install.
+const SCRUBBED_ENV = [
+  "T3CODE_PORT", "T3CODE_MODE", "T3CODE_NO_BROWSER", "T3CODE_HOST", "T3CODE_DESKTOP_WS_URL",
+  "T3CODE_DESKTOP_LAN_HOST", "T3CODE_DESKTOP_HTTPS_ENDPOINTS", "T3CODE_TAILSCALE_SERVE",
+  "T3CODE_TAILSCALE_SERVE_PORT", "T3CODE_HOME", "VITE_DEV_SERVER_URL",
+];
+function scrubbedEnv() {
+  const env = { ...process.env, T3CODE_DEV_ALLOWED_ORIGINS: "rscode://localhost" };
+  for (const name of SCRUBBED_ENV) delete env[name];
+  return env;
+}
 const freePort = () =>
   new Promise((resolve, reject) => {
     const srv = createServer();
@@ -89,7 +103,7 @@ async function startNode(home) {
   const entry = opt("--server-entry", join(repo, "apps/server/dist/bin.mjs"));
   const child = spawn(opt("--node", process.execPath), [entry, "--bootstrap-fd", "3"], {
     stdio: ["ignore", "pipe", "pipe", "pipe"],
-    env: { ...process.env, T3CODE_DEV_ALLOWED_ORIGINS: "rscode://localhost" },
+    env: scrubbedEnv(),
   });
   const log = [];
   child.stdout.on("data", (d) => log.push(String(d)));
@@ -134,6 +148,9 @@ async function startGateway(upstreamPort) {
 }
 
 // ---------- RPC session ----------
+const ACK_WINDOW = 4; // DEFAULT_SOCKET_ACK_WINDOW in packages/shared/src/socketFrameParts.ts
+const FRAME_PART_PREFIX = "\u001e";
+const BYTE_WINDOWED = new Set(["terminal.attach", "terminal.observe"]);
 async function bearer(httpBase, token) {
   const body = new URLSearchParams({
     grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
@@ -157,33 +174,60 @@ async function runScenario(scenario, httpPort, nodeToken) {
   });
   if (!ticketRes.ok) throw new Error(`ticket ${ticketRes.status}: ${await ticketRes.text()}`);
   const { ticket } = await ticketRes.json();
-  const ws = new WebSocket(`ws://127.0.0.1:${httpPort}/ws?wsTicket=${encodeURIComponent(ticket)}`);
+  // Connect exactly like packages/client-runtime/src/rpc/session.ts.
+  const ws = new WebSocket(
+    `ws://127.0.0.1:${httpPort}/ws?wsTicket=${encodeURIComponent(ticket)}&frameParts=1&ackWindow=${ACK_WINDOW}`,
+  );
   await new Promise((resolve, reject) => {
     ws.onopen = resolve;
     ws.onerror = () => reject(new Error("websocket failed to open"));
   });
   const frames = [];
-  const pending = new Set();
+  const pending = new Map();
+  const ackCounts = new Map();
+  let partial = "";
   let done;
   const allDone = new Promise((r) => (done = r));
   ws.onmessage = (event) => {
-    const parsed = JSON.parse(event.data);
+    // joinSocketFrameParts: parts carry a \u001e prefix until the last one.
+    if (event.data.startsWith(FRAME_PART_PREFIX)) {
+      partial += event.data.slice(1);
+      return;
+    }
+    const whole = partial + event.data;
+    partial = "";
+    const parsed = JSON.parse(whole);
     for (const msg of Array.isArray(parsed) ? parsed : [parsed]) {
       frames.push(msg);
-      if (msg._tag === "Chunk") ws.send(JSON.stringify({ _tag: "Ack", requestId: msg.requestId }));
+      const id = String(msg.requestId);
+      if (msg._tag === "Chunk") {
+        // The client acks byte-windowed streams 1-for-1 and coalesces the rest per ackWindow.
+        const n = (ackCounts.get(id) ?? 0) + 1;
+        const byteWindowed = BYTE_WINDOWED.has(pending.get(id));
+        if (byteWindowed || n >= ACK_WINDOW) {
+          ackCounts.set(id, 0);
+          ws.send(JSON.stringify({ _tag: "Ack", requestId: msg.requestId }));
+        } else {
+          ackCounts.set(id, n);
+        }
+      }
       if (msg._tag === "Exit") {
-        pending.delete(String(msg.requestId));
+        pending.delete(id);
         if (pending.size === 0) done();
       }
     }
   };
   scenario.requests.forEach((req, i) => {
     const id = String(i + 1);
-    pending.add(id);
+    pending.set(id, req.tag);
     ws.send(JSON.stringify({ _tag: "Request", id, tag: req.tag, payload: req.payload ?? {}, headers: [] }));
   });
   await Promise.race([allDone, new Promise((r) => setTimeout(r, scenario.timeoutMs ?? 5000))]);
   ws.close();
+  // A stream that never exits is a failure, not a shorter golden.
+  if (pending.size > 0 && !scenario.allowOpenStreams) {
+    throw new Error(`no Exit for ${[...pending.entries()].map(([id, tag]) => `${tag} (#${id})`).join(", ")}`);
+  }
   return frames.filter((f) => f._tag !== "Pong");
 }
 
@@ -215,10 +259,10 @@ function selfTest() {
   const ctx = { replacements: [["/tmp/home-x", "<home>"]], volatileKeys: new Set(["durationMs"]) };
   assert.deepEqual(
     normalise(
-      { b: "at 2026-12-07T10:00:00.123Z in /tmp/home-x", a: "id 0f8fad5b-d9cb-469f-a165-70867728950e", durationMs: 12, t: 1765100000000, ok: 3 },
+      { b: "at 2026-12-07T10:00:00.123Z in /tmp/home-x", a: "id 0f8fad5b-d9cb-469f-a165-70867728950e", durationMs: 12, createdAt: 1765100000000, count: 1765100000000, ok: 3 },
       ctx,
     ),
-    { a: "id <uuid>", b: "at <time> in <home>", durationMs: "<durationMs>", ok: 3, t: "<epoch-ms>" },
+    { a: "id <uuid>", b: "at <time> in <home>", count: 1765100000000, createdAt: "<epoch-ms>", durationMs: "<durationMs>", ok: 3 },
   );
   assert.equal(normalise("ws://127.0.0.1:51234/ws", ctx), "ws://127.0.0.1:<port>/ws");
   console.log("self-test ok");

@@ -90,6 +90,23 @@ const inventory = {
   migrations,
 };
 
+// status.json must describe the inventory, not a stale copy of it: unknown
+// keys fail, and a server method marked native must name a golden that exists.
+const problems = [];
+for (const [kind, ids] of [["server", new Set(serverMethods.map((m) => m.method))], ["bridge", new Set(bridge)]]) {
+  for (const [id, entry] of Object.entries(status[kind] ?? {})) {
+    if (!ids.has(id)) problems.push(`status.json ${kind}.${id} is not an upstream ${kind === "server" ? "RPC method" : "bridge member"}`);
+    if (kind === "server" && entry.status === "native") {
+      if (!entry.golden) problems.push(`server.${id} is native but names no golden`);
+      else if (!existsSync(join(rustDir, "parity/goldens", entry.golden))) problems.push(`server.${id}: golden ${entry.golden} is missing`);
+    }
+  }
+}
+if (problems.length) {
+  console.error(problems.join("\n"));
+  process.exit(1);
+}
+
 if (process.argv.includes("--json")) {
   process.stdout.write(JSON.stringify(inventory, null, 2) + "\n");
   process.exit(0);

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Installs the daily upstream sync as a macOS LaunchAgent (runs while logged in).
+# It runs through an interactive login zsh so ~/.zshrc (nvm, PATH, RSCODE_* exports) applies.
 #   rust/tools/install-sync-agent.sh            install / update (daily 09:07)
 #   rust/tools/install-sync-agent.sh --remove   uninstall
 set -euo pipefail
@@ -25,7 +26,7 @@ cat >"$PLIST" <<EOF
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/zsh</string><string>-lc</string>
+    <string>/bin/zsh</string><string>-ilc</string>
     <string>RSCODE_REPO='$REPO' '$REPO/rust/tools/sync-upstream.sh'</string>
   </array>
   <key>StartCalendarInterval</key><dict><key>Hour</key><integer>9</integer><key>Minute</key><integer>7</integer></dict>
