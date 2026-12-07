@@ -1,0 +1,12 @@
+[package]
+name = "wire"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Effect RPC JSON message framing used by the T3 Code WebSocket protocol"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

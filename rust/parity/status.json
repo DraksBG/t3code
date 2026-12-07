@@ -1,0 +1,81 @@
+{
+  "bridge": {
+    "getWslState": {
+      "status": "na-macos",
+      "note": "Windows/WSL only"
+    },
+    "setWslBackendEnabled": {
+      "status": "na-macos",
+      "note": "Windows/WSL only"
+    },
+    "setWslDistro": {
+      "status": "na-macos",
+      "note": "Windows/WSL only"
+    },
+    "setWslOnly": {
+      "status": "na-macos",
+      "note": "Windows/WSL only"
+    },
+    "discoverSshHosts": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "resolveSshHost": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "ensureSshEnvironment": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "releaseSshTunnelClaim": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "disconnectSshEnvironment": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "fetchSshEnvironmentDescriptor": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "bootstrapSshBearerSession": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "fetchSshSessionState": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "onSshPasswordPrompt": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "onSshPasswordPromptSettled": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "resolveSshPasswordPrompt": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "getServerExposureState": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "setServerExposureMode": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "setTailscaleServeEnabled": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "getAdvertisedEndpoints": {
+      "status": "deferred",
+      "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    }
+  },
+  "server": {}
+}
