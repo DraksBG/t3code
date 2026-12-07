@@ -75,6 +75,101 @@
     "getAdvertisedEndpoints": {
       "status": "deferred",
       "note": "Remote access (SSH/Tailscale/LAN); phase 4"
+    },
+    "getAppBranding": {
+      "status": "unverified",
+      "rust": "rust/desktop/bridge.js",
+      "note": "rscode branding"
+    },
+    "getRelayTelemetryEnabled": {
+      "status": "unverified",
+      "rust": "rust/desktop/bridge.js",
+      "note": "returns null (setting not wired)"
+    },
+    "getClientPlatform": {
+      "status": "unverified",
+      "rust": "rust/desktop/bridge.js",
+      "note": ""
+    },
+    "getPrimaryPasteEnabled": {
+      "status": "unverified",
+      "rust": "rust/desktop/bridge.js",
+      "note": ""
+    },
+    "getSystemLocale": {
+      "status": "unverified",
+      "rust": "rust/desktop/bridge.js",
+      "note": ""
+    },
+    "getPreferredSystemLanguages": {
+      "status": "unverified",
+      "rust": "rust/desktop/bridge.js",
+      "note": ""
+    },
+    "getLocalEnvironmentBootstraps": {
+      "status": "unverified",
+      "rust": "rust/desktop/bridge.js",
+      "note": ""
+    },
+    "getLocalEnvironmentEnabled": {
+      "status": "unverified",
+      "rust": "rust/desktop/bridge.js",
+      "note": ""
+    },
+    "getWindowFullscreenState": {
+      "status": "unverified",
+      "rust": "rust/desktop/bridge.js",
+      "note": ""
+    },
+    "getWindowZoomFactor": {
+      "status": "unverified",
+      "rust": "rust/desktop/bridge.js",
+      "note": "always 1; zoom not wired"
+    },
+    "getLocalEnvironmentBearerToken": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": ""
+    },
+    "getHostEnvironmentId": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": "returns null"
+    },
+    "getDatabaseMigrationProgress": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": "returns null"
+    },
+    "revealWindow": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": ""
+    },
+    "openExternal": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": "http(s) only; editor deep links and app-launch URLs TODO"
+    },
+    "pickFolder": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": ""
+    },
+    "setNotificationBadge": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": ""
+    },
+    "getClientSettings": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": ""
+    },
+    "setClientSettings": {
+      "status": "unverified",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": ""
     }
   },
   "server": {}

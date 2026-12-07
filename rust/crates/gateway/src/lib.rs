@@ -68,6 +68,10 @@ impl Gateway {
     }
 }
 
+pub async fn serve(listener: tokio::net::TcpListener, gateway: Gateway) -> std::io::Result<()> {
+    axum::serve(listener, gateway.router()).await
+}
+
 const HOP_BY_HOP: [&str; 8] = [
     "connection",
     "keep-alive",

@@ -3,12 +3,12 @@
 
 Source of truth: upstream TypeScript at the merged commit. Regenerate after every upstream merge.
 
-| Surface | Total | Rust | Node via gateway | TODO | n/a macOS | Deferred |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Server RPC methods | 274 | 0 | 274 | 0 | 0 | 0 |
-| Desktop bridge members | 86 | 0 | 0 | 67 | 4 | 15 |
-| Desktop IPC channels | 147 | | | | | |
-| SQLite migrations | 133 | | | | | |
+| Surface | Total | Rust | Rust, unverified | Node via gateway | TODO | n/a macOS | Deferred |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Server RPC methods | 274 | 0 | 0 | 274 | 0 | 0 | 0 |
+| Desktop bridge members | 86 | 0 | 19 | 0 | 48 | 4 | 15 |
+| Desktop IPC channels | 147 | | | | | | |
+| SQLite migrations | 133 | | | | | | |
 
 "Node via gateway" is parity by construction: the Rust gateway forwards the request byte-for-byte to the upstream Node server.
 The Node server can only be removed once every server row is Rust, n/a or deferred.
@@ -17,27 +17,27 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 
 | Item | Status | Rust | Note |
 | --- | --- | --- | --- |
-| `getAppBranding` | TODO |  |  |
-| `getDatabaseMigrationProgress` | TODO |  |  |
-| `getRelayTelemetryEnabled` | TODO |  |  |
+| `getAppBranding` | Rust (unverified on macOS) | `rust/desktop/bridge.js` | rscode branding |
+| `getDatabaseMigrationProgress` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | returns null |
+| `getRelayTelemetryEnabled` | Rust (unverified on macOS) | `rust/desktop/bridge.js` | returns null (setting not wired) |
 | `getPathForFile` | TODO |  |  |
-| `getClientPlatform` | TODO |  |  |
+| `getClientPlatform` | Rust (unverified on macOS) | `rust/desktop/bridge.js` |  |
 | `restartAudioService` | TODO |  |  |
-| `setNotificationBadge` | TODO |  |  |
+| `setNotificationBadge` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `onNotificationBadgeClear` | TODO |  |  |
 | `onTrackpadScrollBegin` | TODO |  |  |
 | `onTrackpadScrollEnd` | TODO |  |  |
-| `revealWindow` | TODO |  |  |
-| `getSystemLocale` | TODO |  |  |
-| `getPreferredSystemLanguages` | TODO |  |  |
-| `getPrimaryPasteEnabled` | TODO |  |  |
-| `getLocalEnvironmentBootstraps` | TODO |  |  |
-| `getLocalEnvironmentEnabled` | TODO |  |  |
+| `revealWindow` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
+| `getSystemLocale` | Rust (unverified on macOS) | `rust/desktop/bridge.js` |  |
+| `getPreferredSystemLanguages` | Rust (unverified on macOS) | `rust/desktop/bridge.js` |  |
+| `getPrimaryPasteEnabled` | Rust (unverified on macOS) | `rust/desktop/bridge.js` |  |
+| `getLocalEnvironmentBootstraps` | Rust (unverified on macOS) | `rust/desktop/bridge.js` |  |
+| `getLocalEnvironmentEnabled` | Rust (unverified on macOS) | `rust/desktop/bridge.js` |  |
 | `setLocalEnvironmentEnabled` | TODO |  |  |
-| `getHostEnvironmentId` | TODO |  |  |
-| `getLocalEnvironmentBearerToken` | TODO |  |  |
-| `getClientSettings` | TODO |  |  |
-| `setClientSettings` | TODO |  |  |
+| `getHostEnvironmentId` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | returns null |
+| `getLocalEnvironmentBearerToken` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
+| `getClientSettings` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
+| `setClientSettings` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `getConnectionCatalog` | TODO |  |  |
 | `setConnectionCatalog` | TODO |  |  |
 | `discoverSshHosts` | Deferred (remote/mobile) |  | Remote access (SSH/Tailscale/LAN); phase 4 |
@@ -71,7 +71,7 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 | `setWslBackendEnabled` | n/a on macOS |  | Windows/WSL only |
 | `setWslDistro` | n/a on macOS |  | Windows/WSL only |
 | `setWslOnly` | n/a on macOS |  | Windows/WSL only |
-| `pickFolder` | TODO |  |  |
+| `pickFolder` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `toLocalBackendPath` | TODO |  |  |
 | `pickProjectFavicon` | TODO |  |  |
 | `pickThemeFiles` | TODO |  |  |
@@ -80,7 +80,7 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 | `receiveProviderAuthCallback` | TODO |  |  |
 | `cancelProviderAuthCallback` | TODO |  |  |
 | `startFileDrag` | TODO |  |  |
-| `openExternal` | TODO |  |  |
+| `openExternal` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | http(s) only; editor deep links and app-launch URLs TODO |
 | `readMedia` | TODO |  |  |
 | `openSystemSettings` | TODO |  |  |
 | `checkSystemPermission` | TODO |  |  |
@@ -89,9 +89,9 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 | `onMenuAction` | TODO |  |  |
 | `onSnapShotEvent` | TODO |  |  |
 | `onQuitShortcut` | TODO |  |  |
-| `getWindowFullscreenState` | TODO |  |  |
+| `getWindowFullscreenState` | Rust (unverified on macOS) | `rust/desktop/bridge.js` |  |
 | `onWindowFullscreenStateChange` | TODO |  |  |
-| `getWindowZoomFactor` | TODO |  |  |
+| `getWindowZoomFactor` | Rust (unverified on macOS) | `rust/desktop/bridge.js` | always 1; zoom not wired |
 | `getUpdateState` | TODO |  |  |
 | `setUpdateChannel` | TODO |  |  |
 | `checkForUpdate` | TODO |  |  |

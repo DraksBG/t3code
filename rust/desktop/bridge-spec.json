@@ -1,0 +1,596 @@
+[
+  {
+    "name": "getDatabaseMigrationProgress",
+    "kind": "async"
+  },
+  {
+    "name": "getAppBranding",
+    "kind": "sync"
+  },
+  {
+    "name": "getRelayTelemetryEnabled",
+    "kind": "sync"
+  },
+  {
+    "name": "getPathForFile",
+    "kind": "sync"
+  },
+  {
+    "name": "getClientPlatform",
+    "kind": "sync"
+  },
+  {
+    "name": "restartAudioService",
+    "kind": "async"
+  },
+  {
+    "name": "setNotificationBadge",
+    "kind": "async"
+  },
+  {
+    "name": "onNotificationBadgeClear",
+    "kind": "event"
+  },
+  {
+    "name": "onTrackpadScrollBegin",
+    "kind": "event"
+  },
+  {
+    "name": "onTrackpadScrollEnd",
+    "kind": "event"
+  },
+  {
+    "name": "revealWindow",
+    "kind": "async"
+  },
+  {
+    "name": "getPrimaryPasteEnabled",
+    "kind": "sync"
+  },
+  {
+    "name": "getSystemLocale",
+    "kind": "sync"
+  },
+  {
+    "name": "getPreferredSystemLanguages",
+    "kind": "sync"
+  },
+  {
+    "name": "getLocalEnvironmentBootstraps",
+    "kind": "sync"
+  },
+  {
+    "name": "getLocalEnvironmentBearerToken",
+    "kind": "async"
+  },
+  {
+    "name": "getLocalEnvironmentEnabled",
+    "kind": "sync"
+  },
+  {
+    "name": "setLocalEnvironmentEnabled",
+    "kind": "async"
+  },
+  {
+    "name": "getHostEnvironmentId",
+    "kind": "async"
+  },
+  {
+    "name": "getClientSettings",
+    "kind": "async"
+  },
+  {
+    "name": "setClientSettings",
+    "kind": "async"
+  },
+  {
+    "name": "requestSnapShotPermissions",
+    "kind": "async"
+  },
+  {
+    "name": "getSnapShotState",
+    "kind": "async"
+  },
+  {
+    "name": "setupSnapShot",
+    "kind": "async"
+  },
+  {
+    "name": "previewSnapShotConfig",
+    "kind": "async"
+  },
+  {
+    "name": "applySnapShotConfig",
+    "kind": "async"
+  },
+  {
+    "name": "checkSnapShotShortcut",
+    "kind": "async"
+  },
+  {
+    "name": "setSnapShotShortcutSuppressed",
+    "kind": "async"
+  },
+  {
+    "name": "listPendingSnapShots",
+    "kind": "async"
+  },
+  {
+    "name": "readSnapShot",
+    "kind": "async"
+  },
+  {
+    "name": "setSnapShotAnimationDestination",
+    "kind": "async"
+  },
+  {
+    "name": "dismissSnapShotAnimation",
+    "kind": "async"
+  },
+  {
+    "name": "acknowledgeSnapShot",
+    "kind": "async"
+  },
+  {
+    "name": "getConnectionCatalog",
+    "kind": "async"
+  },
+  {
+    "name": "setConnectionCatalog",
+    "kind": "async"
+  },
+  {
+    "name": "discoverSshHosts",
+    "kind": "async"
+  },
+  {
+    "name": "resolveSshHost",
+    "kind": "async"
+  },
+  {
+    "name": "ensureSshEnvironment",
+    "kind": "async"
+  },
+  {
+    "name": "releaseSshTunnelClaim",
+    "kind": "async"
+  },
+  {
+    "name": "disconnectSshEnvironment",
+    "kind": "async"
+  },
+  {
+    "name": "fetchSshEnvironmentDescriptor",
+    "kind": "async"
+  },
+  {
+    "name": "bootstrapSshBearerSession",
+    "kind": "async"
+  },
+  {
+    "name": "fetchSshSessionState",
+    "kind": "async"
+  },
+  {
+    "name": "onSshPasswordPrompt",
+    "kind": "event"
+  },
+  {
+    "name": "onSshPasswordPromptSettled",
+    "kind": "event"
+  },
+  {
+    "name": "resolveSshPasswordPrompt",
+    "kind": "async"
+  },
+  {
+    "name": "getServerExposureState",
+    "kind": "async"
+  },
+  {
+    "name": "setServerExposureMode",
+    "kind": "async"
+  },
+  {
+    "name": "setTailscaleServeEnabled",
+    "kind": "async"
+  },
+  {
+    "name": "getAdvertisedEndpoints",
+    "kind": "async"
+  },
+  {
+    "name": "getWslState",
+    "kind": "async"
+  },
+  {
+    "name": "setWslBackendEnabled",
+    "kind": "async"
+  },
+  {
+    "name": "setWslDistro",
+    "kind": "async"
+  },
+  {
+    "name": "setWslOnly",
+    "kind": "async"
+  },
+  {
+    "name": "pickFolder",
+    "kind": "async"
+  },
+  {
+    "name": "toLocalBackendPath",
+    "kind": "async"
+  },
+  {
+    "name": "pickProjectFavicon",
+    "kind": "async"
+  },
+  {
+    "name": "pickThemeFiles",
+    "kind": "async"
+  },
+  {
+    "name": "setTheme",
+    "kind": "async"
+  },
+  {
+    "name": "showContextMenu",
+    "kind": "async"
+  },
+  {
+    "name": "receiveProviderAuthCallback",
+    "kind": "async"
+  },
+  {
+    "name": "cancelProviderAuthCallback",
+    "kind": "async"
+  },
+  {
+    "name": "startFileDrag",
+    "kind": "async"
+  },
+  {
+    "name": "openExternal",
+    "kind": "async"
+  },
+  {
+    "name": "readMedia",
+    "kind": "async"
+  },
+  {
+    "name": "checkSystemPermission",
+    "kind": "async"
+  },
+  {
+    "name": "appleSpeech",
+    "kind": "object",
+    "members": [
+      {
+        "name": "supportedLocales",
+        "kind": "async"
+      },
+      {
+        "name": "prepare",
+        "kind": "async"
+      },
+      {
+        "name": "transcribe",
+        "kind": "async"
+      }
+    ]
+  },
+  {
+    "name": "openSystemSettings",
+    "kind": "async"
+  },
+  {
+    "name": "probeRemoteEditors",
+    "kind": "async"
+  },
+  {
+    "name": "pasteAsText",
+    "kind": "async"
+  },
+  {
+    "name": "onMenuAction",
+    "kind": "event"
+  },
+  {
+    "name": "onSnapShotEvent",
+    "kind": "event"
+  },
+  {
+    "name": "onQuitShortcut",
+    "kind": "event"
+  },
+  {
+    "name": "getWindowFullscreenState",
+    "kind": "sync"
+  },
+  {
+    "name": "getWindowZoomFactor",
+    "kind": "sync"
+  },
+  {
+    "name": "onWindowFullscreenStateChange",
+    "kind": "event"
+  },
+  {
+    "name": "getUpdateState",
+    "kind": "async"
+  },
+  {
+    "name": "setUpdateChannel",
+    "kind": "async"
+  },
+  {
+    "name": "checkForUpdate",
+    "kind": "async"
+  },
+  {
+    "name": "downloadUpdate",
+    "kind": "async"
+  },
+  {
+    "name": "installUpdate",
+    "kind": "async"
+  },
+  {
+    "name": "cliCommand",
+    "kind": "object",
+    "members": [
+      {
+        "name": "getState",
+        "kind": "async"
+      },
+      {
+        "name": "install",
+        "kind": "async"
+      },
+      {
+        "name": "uninstall",
+        "kind": "async"
+      },
+      {
+        "name": "addToPath",
+        "kind": "async"
+      }
+    ]
+  },
+  {
+    "name": "onUpdateState",
+    "kind": "event"
+  },
+  {
+    "name": "webLinks",
+    "kind": "object",
+    "members": [
+      {
+        "name": "setReady",
+        "kind": "async"
+      },
+      {
+        "name": "onOpen",
+        "kind": "event"
+      }
+    ]
+  },
+  {
+    "name": "appActivation",
+    "kind": "object",
+    "members": [
+      {
+        "name": "setReady",
+        "kind": "async"
+      },
+      {
+        "name": "complete",
+        "kind": "async"
+      },
+      {
+        "name": "onRequest",
+        "kind": "event"
+      }
+    ]
+  },
+  {
+    "name": "preview",
+    "kind": "object",
+    "members": [
+      {
+        "name": "setForwardedShortcuts",
+        "kind": "async"
+      },
+      {
+        "name": "createTab",
+        "kind": "async"
+      },
+      {
+        "name": "closeTab",
+        "kind": "async"
+      },
+      {
+        "name": "registerWebview",
+        "kind": "async"
+      },
+      {
+        "name": "navigate",
+        "kind": "async"
+      },
+      {
+        "name": "goBack",
+        "kind": "async"
+      },
+      {
+        "name": "goForward",
+        "kind": "async"
+      },
+      {
+        "name": "refresh",
+        "kind": "async"
+      },
+      {
+        "name": "stopLoading",
+        "kind": "async"
+      },
+      {
+        "name": "zoomIn",
+        "kind": "async"
+      },
+      {
+        "name": "zoomOut",
+        "kind": "async"
+      },
+      {
+        "name": "resetZoom",
+        "kind": "async"
+      },
+      {
+        "name": "setZoomFactor",
+        "kind": "async"
+      },
+      {
+        "name": "hardReload",
+        "kind": "async"
+      },
+      {
+        "name": "setColorScheme",
+        "kind": "async"
+      },
+      {
+        "name": "setAudioMuted",
+        "kind": "async"
+      },
+      {
+        "name": "findInPage",
+        "kind": "async"
+      },
+      {
+        "name": "stopFindInPage",
+        "kind": "async"
+      },
+      {
+        "name": "setShown",
+        "kind": "async"
+      },
+      {
+        "name": "setCaptureDrawn",
+        "kind": "async"
+      },
+      {
+        "name": "openDevTools",
+        "kind": "async"
+      },
+      {
+        "name": "listBrowserImportSources",
+        "kind": "async"
+      },
+      {
+        "name": "importBrowserCookies",
+        "kind": "async"
+      },
+      {
+        "name": "clearCookies",
+        "kind": "async"
+      },
+      {
+        "name": "clearCache",
+        "kind": "async"
+      },
+      {
+        "name": "getPreviewConfig",
+        "kind": "async"
+      },
+      {
+        "name": "onTunnelAccessRequest",
+        "kind": "event"
+      },
+      {
+        "name": "resolveTunnelAccess",
+        "kind": "async"
+      },
+      {
+        "name": "forwardPort",
+        "kind": "async"
+      },
+      {
+        "name": "stopPortForward",
+        "kind": "async"
+      },
+      {
+        "name": "listPortForwards",
+        "kind": "async"
+      },
+      {
+        "name": "sharesLoopback",
+        "kind": "async"
+      },
+      {
+        "name": "onPortForwards",
+        "kind": "event"
+      },
+      {
+        "name": "setAnnotationTheme",
+        "kind": "async"
+      },
+      {
+        "name": "setAnnotationSendEnabled",
+        "kind": "async"
+      },
+      {
+        "name": "annotationVoice",
+        "kind": "async"
+      },
+      {
+        "name": "pickElement",
+        "kind": "async"
+      },
+      {
+        "name": "cancelPickElement",
+        "kind": "async"
+      },
+      {
+        "name": "captureScreenshot",
+        "kind": "async"
+      },
+      {
+        "name": "revealArtifact",
+        "kind": "async"
+      },
+      {
+        "name": "copyArtifactToClipboard",
+        "kind": "async"
+      },
+      {
+        "name": "readArtifact",
+        "kind": "async"
+      },
+      {
+        "name": "pictureInPicture",
+        "kind": "async"
+      },
+      {
+        "name": "recording",
+        "kind": "async"
+      },
+      {
+        "name": "onStateChange",
+        "kind": "event"
+      },
+      {
+        "name": "onPointerEvent",
+        "kind": "event"
+      },
+      {
+        "name": "onOpenLink",
+        "kind": "event"
+      },
+      {
+        "name": "onFindResult",
+        "kind": "event"
+      }
+    ]
+  }
+]

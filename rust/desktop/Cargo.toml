@@ -1,0 +1,33 @@
+[package]
+name = "rscode-desktop"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Tauri shell for the rscode port of the T3 Code desktop app (macOS)"
+
+[[bin]]
+name = "rscode"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+gateway = { path = "../crates/gateway" }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+thiserror.workspace = true
+libc = "0.2"
+getrandom = "0.3"
+mime_guess = "2"
+url = "2"
+percent-encoding = "2"

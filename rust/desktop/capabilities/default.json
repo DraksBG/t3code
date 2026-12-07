@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The main window runs the upstream web UI from the rscode:// scheme.",
+  "windows": ["main"],
+  "remote": { "urls": ["rscode://localhost/*"] },
+  "permissions": ["core:default", "core:event:default", "dialog:default"]
+}
