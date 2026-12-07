@@ -7,12 +7,21 @@ cd "$(dirname "$0")/../.."
 [ "$(uname)" = Darwin ] || { echo "run this on the Mac" >&2; exit 2; }
 
 step() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
-need() { command -v "$1" >/dev/null 2>&1 || { echo "missing: $1 — $2" >&2; exit 1; }; }
+# A tool installed after this Terminal window opened is only on PATH via the
+# shell config, so ask an interactive login zsh and adopt its directory.
+adopt() {
+  command -v "$1" >/dev/null 2>&1 && return 0
+  local found
+  found="$(zsh -ilc "command -v $1" 2>/dev/null | grep '^/' | tail -1 || true)"
+  [ -n "$found" ] && [ -x "$found" ] && export PATH="$(dirname "$found"):$PATH"
+  command -v "$1" >/dev/null 2>&1
+}
+need() { adopt "$1" || { echo "missing: $1 — $2" >&2; exit 1; }; }
 
 step "Checking tools"
 xcode-select -p >/dev/null 2>&1 || { echo "missing Xcode Command Line Tools — run: xcode-select --install" >&2; exit 1; }
 need cargo "install Rust: curl https://sh.rustup.rs -sSf | sh"
-need vp "install Vite+: curl -fsSL https://vite.plus | bash (then open a new terminal)"
+need vp "install Vite+ first: curl -fsSL https://vite.plus | bash"
 need node "install Node >= 22.16 (nvm install 24) or let vp provide it"
 node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>24||(a===24&&b>=10)||(a===22&&b>=16)||(a===23&&b>=11)?0:1)' \
   || { echo "node $(node -v) is too old; the server needs ^22.16 || ^23.11 || >=24.10" >&2; exit 1; }
