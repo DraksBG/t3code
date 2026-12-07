@@ -1,0 +1,8 @@
+{
+  "name": "server config and provider list on a fresh home",
+  "requests": [
+    { "tag": "server.getConfig", "payload": {} }
+  ],
+  "volatileKeys": ["pid", "startedAt", "uptimeMs", "version", "commit"],
+  "timeoutMs": 10000
+}

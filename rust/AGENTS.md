@@ -23,7 +23,7 @@ Everything in this folder belongs to the DraksBG fork. Read [docs/PLAN.md](docs/
 
 - `cargo test --workspace` (from `rust/`) and `cargo clippy --workspace -- -D warnings`.
 - `node rust/tools/parity-inventory.mjs --check` after any status change.
-- Port branches also run `rust/tools/parity-run.sh` and the benchmark.
+- Port branches also run `node rust/tools/parity-run.mjs` and `rust/bench/run.sh`.
 
 ## Porting a method
 

@@ -31,6 +31,24 @@ fn env_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from)
 }
 
+/// Apps opened from Finder get launchd's minimal PATH, so nvm/homebrew `node`
+/// is only found through the user's login shell.
+fn resolve_node() -> PathBuf {
+    if let Some(p) = env_path("RSCODE_NODE") {
+        return p;
+    }
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    std::process::Command::new(shell)
+        .args(["-lc", "command -v node"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("node"))
+}
+
 fn state_dir() -> PathBuf {
     env_path("RSCODE_HOME").unwrap_or_else(|| PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into())).join(".rscode"))
 }
@@ -63,7 +81,7 @@ fn main() {
         "desktopBridge members implemented in Rust"
     );
     let home = state_dir();
-    let node = env_path("RSCODE_NODE").unwrap_or_else(|| PathBuf::from("node"));
+    let node = resolve_node();
     let entry = env_path("RSCODE_SERVER_ENTRY").unwrap_or_else(|| repo_root().join("apps/server/dist/bin.mjs"));
     let token = backend::random_token();
     let node_port = backend::free_port().expect("free port for the Node server");

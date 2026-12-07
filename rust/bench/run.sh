@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Memory benchmark: upstream T3 Code (Electron) vs rscode (Tauri), macOS only.
+#
+#   rust/bench/run.sh --quick
+#   rust/bench/run.sh --scenario idle --duration 120
+#   rust/bench/run.sh --scenario manual --duration 300   # you drive the app while it samples
+#   rust/bench/run.sh --only rscode
+#
+# Memory is "Physical footprint" (what Activity Monitor shows) from vmmap,
+# summed over the app's whole process tree. WebKit content processes are XPC
+# services parented to launchd, so for each app the WebKit processes that
+# appear after launch are counted too; keep Safari and other WebKit apps idle.
+#
+# Env / flags:
+#   --electron PATH   upstream app bundle (default: newest /Applications/T3 Code*.app)
+#   --rscode PATH     rscode app bundle (default: rust/target/release/bundle/macos/rscode.app)
+#   --interval SECS   sampling interval (default 5)
+#   --settle SECS     wait after launch before sampling (default 20)
+set -euo pipefail
+[ "$(uname)" = Darwin ] || { echo "macOS only" >&2; exit 2; }
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+SCENARIO=idle DURATION=60 INTERVAL=5 SETTLE=20 ONLY=""
+ELECTRON="" RSCODE="$HERE/../target/release/bundle/macos/rscode.app"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --quick) SCENARIO=idle DURATION=60 ;;
+    --scenario) SCENARIO="$2"; shift ;;
+    --duration) DURATION="$2"; shift ;;
+    --interval) INTERVAL="$2"; shift ;;
+    --settle) SETTLE="$2"; shift ;;
+    --electron) ELECTRON="$2"; shift ;;
+    --rscode) RSCODE="$2"; shift ;;
+    --only) ONLY="$2"; shift ;;
+    *) echo "unknown flag $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+if [ -z "$ELECTRON" ]; then
+  ELECTRON="$(ls -dt /Applications/T3\ Code*.app 2>/dev/null | head -1 || true)"
+fi
+
+OUT="$HERE/results/$(date +%Y%m%d-%H%M%S)-$SCENARIO"
+mkdir -p "$OUT"
+CSV="$OUT/samples.csv"
+echo "app,scenario,elapsed_s,footprint_mb,processes" >"$CSV"
+
+footprint_mb() { # pid -> MB (0 if gone)
+  vmmap --summary "$1" 2>/dev/null | awk '/^Physical footprint:/ {
+    v=$3; u=substr(v,length(v)); n=substr(v,1,length(v)-1)+0
+    if (u=="K") n/=1024; else if (u=="G") n*=1024; else if (u!="M") n=v/1048576
+    printf "%.1f", n; found=1 } END { if (!found) print 0 }'
+}
+
+descendants() { # root pid -> root + all descendants
+  ps -axo pid=,ppid= | awk -v root="$1" '
+    { parent[$1]=$2; pids[NR]=$1 }
+    END { keep[root]=1; changed=1
+      # Test membership with "in": reading keep[x] would create the key.
+      while (changed) { changed=0
+        for (i in pids) { p=pids[i]; if (!(p in keep) && (parent[p] in keep)) { keep[p]=1; changed=1 } } }
+      for (p in keep) print p }'
+}
+
+webkit_pids() { pgrep -f 'com\.apple\.WebKit\.(WebContent|Networking|GPU)' 2>/dev/null | sort -n || true; }
+
+sample_app() { # name executable
+  local name="$1" exe="$2"
+  if pgrep -f "$exe" >/dev/null 2>&1; then
+    echo "$name is already running; quit it first so the benchmark owns the process" >&2
+    return 1
+  fi
+  local before_webkit; before_webkit="$(webkit_pids)"
+  local t0; t0=$(date +%s)
+  "$exe" >"$OUT/$name.log" 2>&1 &
+  local root=$!
+  # Startup proxy: seconds until the tree has a listening TCP socket (backend up).
+  local startup="timeout"
+  for _ in $(seq 1 600); do
+    local pids; pids="$(descendants "$root" | paste -sd, -)"
+    if lsof -nP -a -p "$pids" -iTCP -sTCP:LISTEN >/dev/null 2>&1; then
+      startup=$(( $(date +%s) - t0 )); break
+    fi
+    sleep 0.1
+  done
+  echo "$name: backend listening after ${startup}s" | tee -a "$OUT/summary.txt"
+  if [ "$SCENARIO" = manual ]; then
+    osascript -e "display notification \"Use $name now: open your usual Claude threads. Sampling for ${DURATION}s.\" with title \"rscode benchmark\"" >/dev/null 2>&1 || true
+  fi
+  sleep "$SETTLE"
+  local new_webkit; new_webkit="$(comm -13 <(echo "$before_webkit") <(webkit_pids))"
+  local start; start=$(date +%s)
+  while [ $(( $(date +%s) - start )) -lt "$DURATION" ]; do
+    local total=0 count=0
+    for pid in $(descendants "$root") $new_webkit; do
+      local mb; mb="$(footprint_mb "$pid")"
+      total=$(awk -v a="$total" -v b="$mb" 'BEGIN { printf "%.1f", a+b }')
+      count=$((count + 1))
+    done
+    echo "$name,$SCENARIO,$(( $(date +%s) - start )),$total,$count" >>"$CSV"
+    sleep "$INTERVAL"
+  done
+  # Stop only the PID we started; its children exit with it.
+  kill -TERM "$root" 2>/dev/null || true
+  wait "$root" 2>/dev/null || true
+}
+
+executable_of() { # app bundle -> main executable
+  local name; name="$(defaults read "$1/Contents/Info" CFBundleExecutable 2>/dev/null)"
+  echo "$1/Contents/MacOS/$name"
+}
+
+if [ "$ONLY" != rscode ]; then
+  [ -n "$ELECTRON" ] && [ -d "$ELECTRON" ] || { echo "upstream app not found; pass --electron" >&2; exit 1; }
+  sample_app electron "$(executable_of "$ELECTRON")"
+fi
+if [ "$ONLY" != electron ]; then
+  [ -d "$RSCODE" ] || { echo "rscode app not found at $RSCODE; build with cargo tauri build" >&2; exit 1; }
+  sample_app rscode "$(executable_of "$RSCODE")"
+fi
+
+awk -F, 'NR > 1 { n[$1]++; s[$1]+=$4; if ($4 > m[$1]) m[$1]=$4; v[$1, n[$1]]=$4 }
+  END {
+    print "\n| App | Samples | Mean MB | Peak MB |"; print "| --- | ---: | ---: | ---: |"
+    for (a in n) printf "| %s | %d | %.0f | %.0f |\n", a, n[a], s[a]/n[a], m[a]
+  }' "$CSV" | tee -a "$OUT/summary.txt"
+echo "results: $OUT"
