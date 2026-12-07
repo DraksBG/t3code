@@ -48,6 +48,9 @@ pub fn serve(root: &Path, request: &Request<Vec<u8>>) -> Response<Vec<u8>> {
             .body(body)
             .expect("static response parts")
     };
+    if !matches!(*request.method(), tauri::http::Method::GET | tauri::http::Method::HEAD) {
+        return respond(StatusCode::METHOD_NOT_ALLOWED, "text/plain", Vec::new());
+    }
     let path = request.uri().path();
     let Some(asset) = resolve(root, path) else {
         return respond(StatusCode::NOT_FOUND, "text/plain", Vec::new());

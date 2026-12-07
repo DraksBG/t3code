@@ -4,5 +4,11 @@
   "description": "The main window runs the upstream web UI from the rscode:// scheme.",
   "windows": ["main"],
   "remote": { "urls": ["rscode://localhost/*"] },
-  "permissions": ["core:default", "core:event:default", "dialog:default"]
+  "permissions": [
+    "core:default",
+    "core:event:default",
+    "core:window:allow-start-dragging",
+    "core:window:allow-toggle-maximize",
+    "dialog:default"
+  ]
 }

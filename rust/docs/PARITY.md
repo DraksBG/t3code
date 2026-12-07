@@ -20,10 +20,10 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 | `getAppBranding` | Rust (unverified on macOS) | `rust/desktop/bridge.js` | rscode branding |
 | `getDatabaseMigrationProgress` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | returns null |
 | `getRelayTelemetryEnabled` | Rust (unverified on macOS) | `rust/desktop/bridge.js` | returns null (setting not wired) |
-| `getPathForFile` | TODO |  |  |
+| `getPathForFile` | TODO | `rust/desktop/bridge.js` | returns an empty path (WKWebView exposes no paths); the UI falls back as upstream does without one |
 | `getClientPlatform` | Rust (unverified on macOS) | `rust/desktop/bridge.js` |  |
 | `restartAudioService` | TODO |  |  |
-| `setNotificationBadge` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
+| `setNotificationBadge` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | count only; badge image not shown |
 | `onNotificationBadgeClear` | TODO |  |  |
 | `onTrackpadScrollBegin` | TODO |  |  |
 | `onTrackpadScrollEnd` | TODO |  |  |
@@ -34,7 +34,7 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 | `getLocalEnvironmentBootstraps` | Rust (unverified on macOS) | `rust/desktop/bridge.js` |  |
 | `getLocalEnvironmentEnabled` | Rust (unverified on macOS) | `rust/desktop/bridge.js` |  |
 | `setLocalEnvironmentEnabled` | TODO |  |  |
-| `getHostEnvironmentId` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | returns null |
+| `getHostEnvironmentId` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `getLocalEnvironmentBearerToken` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `getClientSettings` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `setClientSettings` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |

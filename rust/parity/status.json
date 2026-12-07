@@ -134,7 +134,7 @@
     "getHostEnvironmentId": {
       "status": "unverified",
       "rust": "rust/desktop/src/bridge.rs",
-      "note": "returns null"
+      "note": ""
     },
     "getDatabaseMigrationProgress": {
       "status": "unverified",
@@ -159,7 +159,7 @@
     "setNotificationBadge": {
       "status": "unverified",
       "rust": "rust/desktop/src/bridge.rs",
-      "note": ""
+      "note": "count only; badge image not shown"
     },
     "getClientSettings": {
       "status": "unverified",
@@ -218,6 +218,11 @@
     "setConnectionCatalog": {
       "status": "todo",
       "note": "upstream encrypts the catalog with safeStorage (Keychain); port needs Keychain-backed encryption"
+    },
+    "getPathForFile": {
+      "status": "todo",
+      "rust": "rust/desktop/bridge.js",
+      "note": "returns an empty path (WKWebView exposes no paths); the UI falls back as upstream does without one"
     }
   },
   "server": {}

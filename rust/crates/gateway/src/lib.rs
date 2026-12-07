@@ -45,23 +45,6 @@ pub enum GatewayError {
     BadUpstream(String),
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ack_window_parses_like_upstream() {
-        let w = |q: &str| socket_ack_window(&format!("/ws{q}").parse().unwrap());
-        assert_eq!(w(""), 1);
-        assert_eq!(w("?ackWindow=4&frameParts=1"), 4);
-        assert_eq!(w("?frameParts=1&ackWindow=2"), 2);
-        assert_eq!(w("?ackWindow=99"), 4);
-        assert_eq!(w("?ackWindow=0"), 1);
-        assert_eq!(w("?ackWindow=-3"), 1);
-        assert_eq!(w("?ackWindow=4x"), 1);
-        assert_eq!(w("?ackWindow=99999999999999999999999"), 4);
-    }
-}
 
 impl Gateway {
     pub fn new(config: GatewayConfig, registry: Registry) -> Result<Self, GatewayError> {
@@ -217,4 +200,22 @@ async fn websocket(gateway: Gateway, request: Request<Body>) -> Response<Body> {
     let mut response = upgrade.on_upgrade(move |client| ws::pump(gateway, client, upstream, ack_window));
     response.headers_mut().insert(HeaderName::from_static("x-rscode-gateway"), HeaderValue::from_static("1"));
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ack_window_parses_like_upstream() {
+        let w = |q: &str| socket_ack_window(&format!("/ws{q}").parse().unwrap());
+        assert_eq!(w(""), 1);
+        assert_eq!(w("?ackWindow=4&frameParts=1"), 4);
+        assert_eq!(w("?frameParts=1&ackWindow=2"), 2);
+        assert_eq!(w("?ackWindow=99"), 4);
+        assert_eq!(w("?ackWindow=0"), 1);
+        assert_eq!(w("?ackWindow=-3"), 1);
+        assert_eq!(w("?ackWindow=4x"), 1);
+        assert_eq!(w("?ackWindow=99999999999999999999999"), 4);
+    }
 }

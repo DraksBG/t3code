@@ -3,18 +3,24 @@
 // upstream's Electron preload, so the web UI sees the same API it sees in Electron.
 // Async members go to the Rust `bridge_call` command; members Rust does not
 // implement yet reject with an error naming the member.
+//
+// main.rs wraps this file in a block that only runs on rscode://localhost and
+// declares `__RSCODE_CONFIG__` there, so the config never becomes a global.
 (() => {
-  const { snapshot, spec } = window.__RSCODE__;
+  const { snapshot, spec } = __RSCODE_CONFIG__;
   const tauri = window.__TAURI_INTERNALS__;
 
   const invoke = (method, args) => tauri.invoke("bridge_call", { method, args });
 
-  const listen = (event, listener) => {
+  // Tauri event names allow only [A-Za-z0-9-/:_], so groups use "/" instead of ".".
+  const eventName = (member) => `bridge://${member.replace(/\./g, "/")}`;
+  const listen = (member, listener) => {
     let stopped = false;
     let unlisten;
     window.__TAURI__.event
-      .listen(event, (e) => listener(e.payload))
-      .then((fn) => (stopped ? fn() : (unlisten = fn)));
+      .listen(eventName(member), (e) => listener(e.payload))
+      .then((fn) => (stopped ? fn() : (unlisten = fn)))
+      .catch((error) => console.error(`rscode: could not listen for ${member}`, error));
     return () => {
       stopped = true;
       if (unlisten) unlisten();
@@ -22,18 +28,26 @@
   };
 
   let fullscreen = snapshot.windowFullscreen === true;
-  listen("bridge://onWindowFullscreenStateChange", (value) => {
+  listen("onWindowFullscreenStateChange", (value) => {
     if (typeof value === "boolean") fullscreen = value;
+  });
+  // Bootstrap tokens rotate every 12 hours; Rust pushes fresh ones.
+  let bootstraps = snapshot.localEnvironmentBootstraps;
+  listen("rscode.localEnvironmentBootstraps", (value) => {
+    if (Array.isArray(value)) bootstraps = value;
   });
 
   const sync = {
     getAppBranding: () => snapshot.appBranding,
     getRelayTelemetryEnabled: () => snapshot.relayTelemetryEnabled,
+    // WKWebView does not expose paths of dropped files. An empty path makes the
+    // web UI fall back exactly as it does when Electron has no path.
+    getPathForFile: () => "",
     getClientPlatform: () => "darwin",
     getPrimaryPasteEnabled: () => true,
     getSystemLocale: () => snapshot.systemLocale,
     getPreferredSystemLanguages: () => snapshot.preferredSystemLanguages,
-    getLocalEnvironmentBootstraps: () => snapshot.localEnvironmentBootstraps,
+    getLocalEnvironmentBootstraps: () => bootstraps,
     getLocalEnvironmentEnabled: () => snapshot.localEnvironmentEnabled,
     getWindowFullscreenState: () => fullscreen,
     getWindowZoomFactor: () => 1,
@@ -48,15 +62,14 @@
     if (member.kind === "sync") {
       bridge[member.name] = sync[member.name] ?? notImplemented(member.name);
     } else if (member.kind === "event") {
-      bridge[member.name] = (listener) => listen(`bridge://${member.name}`, listener);
+      bridge[member.name] = (listener) => listen(member.name, listener);
     } else if (member.kind === "async") {
       bridge[member.name] = (...args) => invoke(member.name, args);
     } else if (member.kind === "object") {
       const group = {};
       for (const sub of member.members) {
         const id = `${member.name}.${sub.name}`;
-        group[sub.name] =
-          sub.kind === "event" ? (listener) => listen(`bridge://${id}`, listener) : (...args) => invoke(id, args);
+        group[sub.name] = sub.kind === "event" ? (listener) => listen(id, listener) : (...args) => invoke(id, args);
       }
       bridge[member.name] = Object.freeze(group);
     }
@@ -65,6 +78,21 @@
   // Native buttons need room on macOS; the upstream preload reserves the same inset.
   const syncInset = () => document.documentElement.style.setProperty("--desktop-window-controls-inset", "90px");
   window.addEventListener("DOMContentLoaded", syncInset, { once: true });
+
+  // WKWebView ignores -webkit-app-region, so drag the window from the same
+  // regions upstream marks: .drag-region minus its no-drag controls (index.css).
+  const NO_DRAG = "button, input, textarea, select, a, [data-drag-region-clipped-no-drag], [class*='no-drag']";
+  window.addEventListener("mousedown", (event) => {
+    if (event.button !== 0 || !(event.target instanceof Element)) return;
+    const region = event.target.closest(".drag-region");
+    if (!region || event.target.closest(NO_DRAG)) return;
+    const win = window.__TAURI__.window.getCurrentWindow();
+    if (event.detail === 2) {
+      win.toggleMaximize();
+    } else {
+      win.startDragging();
+    }
+  });
 
   Object.defineProperty(window, "desktopBridge", { value: Object.freeze(bridge), enumerable: true });
 })();

@@ -105,20 +105,33 @@ pub const IMPLEMENTED_SYNC: &[&str] = &[
 
 pub struct Shell {
     pub backend_http_url: String,
-    pub bootstrap_token: String,
+    bootstrap_secret: String,
     pub state_dir: PathBuf,
-    bearer: Mutex<Option<String>>,
+    bearer: Mutex<Option<crate::auth::BearerToken>>,
     update_channel: Mutex<String>,
 }
 
+/// What `getLocalEnvironmentBootstraps` returns: one primary environment,
+/// shaped like upstream's DesktopEnvironmentBootstrap, with the current window's token.
+pub fn local_environment_bootstraps(gateway_port: u16, bootstrap_secret: &str) -> Value {
+    json!([{
+        "id": "primary",
+        "label": "Local environment",
+        "runningDistro": null,
+        "httpBaseUrl": format!("http://127.0.0.1:{gateway_port}/"),
+        "wsBaseUrl": format!("ws://127.0.0.1:{gateway_port}/"),
+        "bootstrapToken": crate::token::current(bootstrap_secret),
+    }])
+}
+
 impl Shell {
-    pub fn new(backend_http_url: String, bootstrap_token: String, state_dir: PathBuf) -> Self {
+    pub fn new(backend_http_url: String, bootstrap_secret: String, state_dir: PathBuf) -> Self {
         let channel = std::fs::read_to_string(state_dir.join("desktop/update-channel"))
             .ok()
             .map(|c| c.trim().to_owned())
             .filter(|c| c == "latest" || c == "nightly")
             .unwrap_or_else(|| "latest".to_owned());
-        Self { backend_http_url, bootstrap_token, state_dir, bearer: Mutex::new(None), update_channel: Mutex::new(channel) }
+        Self { backend_http_url, bootstrap_secret, state_dir, bearer: Mutex::new(None), update_channel: Mutex::new(channel) }
     }
 
     fn client_settings_path(&self) -> PathBuf {
@@ -137,6 +150,13 @@ pub fn safe_external_url(raw: &str) -> Option<url::Url> {
     matches!(url.scheme(), "http" | "https").then_some(url)
 }
 
+/// Opens a vetted URL with macOS `open` off the async runtime.
+pub async fn open_url(url: url::Url) -> bool {
+    tokio::task::spawn_blocking(move || std::process::Command::new("open").arg(url.as_str()).status().is_ok_and(|s| s.success()))
+        .await
+        .unwrap_or(false)
+}
+
 #[tauri::command]
 pub async fn bridge_call(
     window: WebviewWindow,
@@ -148,14 +168,23 @@ pub async fn bridge_call(
     match method.as_str() {
         "getLocalEnvironmentBearerToken" => {
             let mut cached = shell.bearer.lock().await;
-            if let Some(token) = cached.as_ref() {
-                return Ok(json!(token));
+            if let Some(bearer) = cached.as_ref().filter(|b| std::time::Instant::now() < b.refresh_after) {
+                return Ok(json!(bearer.token));
             }
-            let token = crate::auth::exchange(&shell.backend_http_url, &shell.bootstrap_token, Duration::from_secs(60)).await?;
-            *cached = Some(token.clone());
+            // Secret-backed servers accept the current window's token; the launch one may be stale.
+            let credential = crate::token::current(&shell.bootstrap_secret);
+            let bearer = crate::auth::exchange(&shell.backend_http_url, &credential, Duration::from_secs(60)).await?;
+            let token = bearer.token.clone();
+            *cached = Some(bearer);
             Ok(json!(token))
         }
-        "getHostEnvironmentId" | "getDatabaseMigrationProgress" => Ok(Value::Null),
+        // The server writes its environment id under <home>/userdata (apps/server/src/config.ts).
+        "getHostEnvironmentId" => Ok(std::fs::read_to_string(shell.state_dir.join("userdata/environment-id"))
+            .ok()
+            .map(|id| id.trim().to_owned())
+            .filter(|id| !id.is_empty())
+            .map_or(Value::Null, Value::String)),
+        "getDatabaseMigrationProgress" => Ok(Value::Null),
         "revealWindow" => {
             window.show().map_err(|e| e.to_string())?;
             window.unminimize().map_err(|e| e.to_string())?;
@@ -166,8 +195,7 @@ pub async fn bridge_call(
             let Some(url) = arg(&args, 0).as_str().and_then(safe_external_url) else {
                 return Ok(json!(false));
             };
-            let opened = std::process::Command::new("open").arg(url.as_str()).status().is_ok_and(|s| s.success());
-            Ok(json!(opened))
+            Ok(json!(open_url(url).await))
         }
         "pickFolder" => {
             let initial = arg(&args, 0).get("initialPath").and_then(Value::as_str).map(PathBuf::from);
@@ -217,10 +245,11 @@ pub async fn bridge_call(
             window.set_badge_count((count > 0).then_some(count)).map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }
-        "getClientSettings" => match std::fs::read_to_string(shell.client_settings_path()) {
-            Ok(text) => serde_json::from_str(&text).map_err(|e| e.to_string()),
-            Err(_) => Ok(Value::Null),
-        },
+        // A missing or unreadable file means no saved settings, as upstream treats it.
+        "getClientSettings" => Ok(std::fs::read_to_string(shell.client_settings_path())
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or(Value::Null)),
         "setClientSettings" => {
             let path = shell.client_settings_path();
             if let Some(dir) = path.parent() {
