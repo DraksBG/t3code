@@ -38,8 +38,8 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 | `getLocalEnvironmentBearerToken` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `getClientSettings` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `setClientSettings` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
-| `getConnectionCatalog` | TODO |  |  |
-| `setConnectionCatalog` | TODO |  |  |
+| `getConnectionCatalog` | TODO |  | upstream encrypts the catalog with safeStorage (Keychain); port needs Keychain-backed encryption |
+| `setConnectionCatalog` | TODO |  | upstream encrypts the catalog with safeStorage (Keychain); port needs Keychain-backed encryption |
 | `discoverSshHosts` | Deferred (remote/mobile) |  | Remote access (SSH/Tailscale/LAN); phase 4 |
 | `resolveSshHost` | Deferred (remote/mobile) |  | Remote access (SSH/Tailscale/LAN); phase 4 |
 | `requestSnapShotPermissions` | TODO |  |  |

@@ -210,6 +210,14 @@
       "status": "unverified",
       "rust": "rust/desktop/src/bridge.rs",
       "note": ""
+    },
+    "getConnectionCatalog": {
+      "status": "todo",
+      "note": "upstream encrypts the catalog with safeStorage (Keychain); port needs Keychain-backed encryption"
+    },
+    "setConnectionCatalog": {
+      "status": "todo",
+      "note": "upstream encrypts the catalog with safeStorage (Keychain); port needs Keychain-backed encryption"
     }
   },
   "server": {}
