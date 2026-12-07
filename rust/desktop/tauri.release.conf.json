@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "../../apps/web/dist": "web"
+    }
+  }
+}
