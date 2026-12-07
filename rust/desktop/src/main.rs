@@ -333,8 +333,20 @@ fn main() {
                     NewWindowResponse::Deny
                 });
             // Electron uses hiddenInset: traffic lights over the web content.
+            // The window is see-through with system glass behind the page; opaque themes cover it
+            // exactly as before, and a theme with translucent colors shows it. Liquid Glass needs
+            // macOS 26; older systems get the sidebar material.
             #[cfg(target_os = "macos")]
-            let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+            let builder = builder
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .transparent(true)
+                .effects(
+                    tauri::window::EffectsBuilder::new()
+                        .effects([tauri::window::Effect::LiquidGlassRegular, tauri::window::Effect::Sidebar])
+                        .state(tauri::window::EffectState::FollowsWindowActiveState)
+                        .build(),
+                );
             let window = builder.build()?;
 
             let watched = window.clone();

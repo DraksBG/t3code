@@ -5,6 +5,7 @@
   "identifier": "dev.draksbg.rscode",
   "app": {
     "withGlobalTauri": true,
+    "macOSPrivateApi": true,
     "windows": [],
     "security": {
       "csp": null

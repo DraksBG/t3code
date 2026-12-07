@@ -16,7 +16,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 gateway = { path = "../crates/gateway" }
 # devtools: the Web Inspector stays available in release builds while the port is young.
-tauri = { version = "2", features = ["devtools"] }
+tauri = { version = "2", features = ["devtools", "macos-private-api"] }
 tauri-plugin-dialog = "2"
 serde.workspace = true
 serde_json.workspace = true

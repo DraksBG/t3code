@@ -35,6 +35,9 @@ cargo tauri build --config desktop/tauri.release.conf.json   # rust/target/relea
 ```
 
 The app keeps its data in `~/.rscode`; it never opens `~/.t3/userdata` (your T3 Code install).
+
+The window has system glass behind the page (Liquid Glass on macOS 26, the sidebar material before). Opaque themes look as in T3 Code. For the glass look, import [themes/liquid-glass.json](themes/liquid-glass.json) in Settings → Appearance (it has dark and light variants).
+
 Overrides: `RSCODE_NODE`, `RSCODE_SERVER_ENTRY`, `RSCODE_WEB_DIST`, `RSCODE_HOME`,
 `RSCODE_FORCE_NODE=all|method,…` (send methods back to Node), `RSCODE_LOG=debug`.
 
