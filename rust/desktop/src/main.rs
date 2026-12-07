@@ -61,31 +61,99 @@ fn node_version_supported(version: &str) -> bool {
 
 /// Apps opened from Finder get launchd's minimal PATH; nvm and most PATH
 /// setup live in ~/.zshrc, which only an interactive login shell reads.
+/// Runs a command, killing it after `timeout` (a blocking ~/.zshrc must not
+/// hang launch; upstream bounds its shell probe the same way).
+fn output_within(mut command: std::process::Command, timeout: Duration) -> Option<String> {
+    let mut child = command.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).stdin(std::process::Stdio::null()).spawn().ok()?;
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(25)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let mut out = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take()?, &mut out).ok()?;
+    Some(out)
+}
+
 fn resolve_node() -> Result<PathBuf, String> {
     let node = env_path("RSCODE_NODE").or_else(|| {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
-        let out = std::process::Command::new(shell).args(["-ilc", "command -v node"]).output().ok()?;
+        let mut probe = std::process::Command::new(shell);
+        probe.args(["-ilc", "command -v node"]);
+        let out = output_within(probe, Duration::from_secs(10))?;
         // Interactive shells may print banners first; the path is the last line.
-        String::from_utf8_lossy(&out.stdout).lines().map(str::trim).rfind(|l| l.starts_with('/')).map(PathBuf::from)
+        out.lines().map(str::trim).rfind(|l| l.starts_with('/')).map(PathBuf::from)
     });
     let node = node.ok_or("Node.js was not found. Install Node 24 (for example with nvm) or set RSCODE_NODE.")?;
-    let version = std::process::Command::new(&node)
-        .args(["-p", "process.versions.node"])
-        .output()
-        .map_err(|e| format!("Could not run {}: {e}", node.display()))?;
-    let version = String::from_utf8_lossy(&version.stdout).trim().to_owned();
+    let mut probe = std::process::Command::new(&node);
+    probe.args(["-p", "process.versions.node"]);
+    let version = output_within(probe, Duration::from_secs(10)).ok_or_else(|| format!("Could not run {}.", node.display()))?;
+    let version = version.trim().to_owned();
     if !node_version_supported(&version) {
         return Err(format!("{} is Node {version}; the server needs {NODE_ENGINES}.", node.display()));
     }
     Ok(node)
 }
 
+/// Resolves symlinks and `..` through the deepest existing ancestor, so a
+/// path that does not exist yet is still compared by its real location.
+fn real_path(path: &Path) -> PathBuf {
+    let mut existing = path.to_path_buf();
+    let mut rest = Vec::new();
+    while !existing.exists() {
+        match (existing.file_name().map(|n| n.to_os_string()), existing.parent()) {
+            (Some(name), Some(parent)) => {
+                rest.push(name);
+                existing = parent.to_path_buf();
+            }
+            _ => break,
+        }
+    }
+    let mut real = existing.canonicalize().unwrap_or(existing);
+    for part in rest.into_iter().rev() {
+        if part == ".." {
+            real.pop();
+        } else if part != "." {
+            real.push(part);
+        }
+    }
+    real
+}
+
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// APFS is case-insensitive by default, so ~/.T3 is ~/.t3. A path counts as
+/// inside if either its symlink-resolved or its lexical form is: refusing too
+/// much is fine here, letting ~/.t3 through is not.
+fn is_inside(path: &Path, dir: &Path) -> bool {
+    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    let target = lower(&real_path(dir));
+    [real_path(path), real_path(&lexical(path))].iter().any(|p| lower(p).starts_with(&target))
+}
+
 /// rscode's home. Refuses upstream's: ~/.t3 is the user's live T3 Code install.
 fn resolve_home() -> Result<PathBuf, String> {
     let home = env_path("RSCODE_HOME").unwrap_or_else(|| user_home().join(".rscode"));
-    let upstream = user_home().join(".t3");
-    let canonical = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-    if canonical(&home).starts_with(canonical(&upstream)) {
+    if is_inside(&home, &user_home().join(".t3")) {
         return Err(format!("{} is inside T3 Code's own data folder; choose another RSCODE_HOME.", home.display()));
     }
     Ok(home)
@@ -107,10 +175,23 @@ fn macos_languages() -> Vec<String> {
     }
 }
 
-/// Only the app's own pages may load in the window (upstream blocks
-/// cross-origin navigation and sends links to the browser instead).
 fn is_app_url(url: &url::Url) -> bool {
     url.scheme() == assets::SCHEME && url.host_str() == Some("localhost")
+}
+
+/// wry asks about every navigation, iframes included, without saying which
+/// frame (wkwebview/navigation.rs). Iframes legitimately load srcdoc, blob,
+/// data and http(s) pages (MCP apps, previews, EPUB/font viewers), so those
+/// pass here; the main frame is guarded by the link handler in bridge.js and
+/// by `on_page_load`, which only fires for main-frame loads.
+fn allow_navigation(url: &url::Url) -> bool {
+    is_app_url(url) || matches!(url.scheme(), "about" | "blob" | "data" | "http" | "https")
+}
+
+/// A main-frame load that leaves the app: upstream blocks it (will-navigate)
+/// and opens the URL in the browser; we do the same, then return to the app.
+fn main_frame_escaped(url: &url::Url) -> bool {
+    !is_app_url(url) && !matches!(url.scheme(), "about")
 }
 
 fn open_outside(url: &url::Url) {
@@ -136,6 +217,8 @@ fn main() {
     if !entry.is_file() {
         fatal(&format!("The server build is missing at {}. Run rust/tools/mac-setup.sh.", entry.display()));
     }
+    let gateway_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| fatal(&format!("No gateway port: {e}")));
+    gateway_listener.set_nonblocking(true).expect("nonblocking listener");
     let secret = backend::random_token();
     let node_port = backend::free_port().unwrap_or_else(|e| fatal(&format!("No free port: {e}")));
 
@@ -162,8 +245,6 @@ fn main() {
     )
     .unwrap_or_else(|e| fatal(&format!("The local server failed to start: {e}")));
 
-    let gateway_listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| fatal(&format!("No gateway port: {e}")));
-    gateway_listener.set_nonblocking(true).expect("nonblocking listener");
     let gateway_port = gateway_listener.local_addr().expect("gateway addr").port();
     let gateway = Gateway::new(
         GatewayConfig {
@@ -218,12 +299,14 @@ fn main() {
                 // Keep HTML5 drag and drop for attachments, as in Electron.
                 .disable_drag_drop_handler()
                 .initialization_script(&init_script)
-                .on_navigation(|url| {
-                    if is_app_url(url) {
-                        return true;
+                .on_navigation(allow_navigation)
+                .on_page_load(|window, payload| {
+                    if payload.event() == tauri::webview::PageLoadEvent::Started && main_frame_escaped(payload.url()) {
+                        open_outside(payload.url());
+                        if let Ok(home) = format!("{}/", assets::ORIGIN).parse() {
+                            let _ = window.navigate(home);
+                        }
                     }
-                    open_outside(url);
-                    false
                 })
                 .on_new_window(|url, _features| {
                     open_outside(&url);
@@ -235,6 +318,7 @@ fn main() {
             let window = builder.build()?;
 
             let watched = window.clone();
+            let focus_secret = secret.clone();
             let last_fullscreen = std::sync::atomic::AtomicBool::new(false);
             window.on_window_event(move |event| match event {
                 tauri::WindowEvent::Resized(_) => {
@@ -252,8 +336,28 @@ fn main() {
                 tauri::WindowEvent::Focused(true) => {
                     let _ = watched.set_badge_count(None);
                     let _ = watched.emit("bridge://onNotificationBadgeClear", ());
+                    // Timers stall while the Mac sleeps; refresh the rotating token on focus too.
+                    let _ = watched.emit(
+                        "bridge://rscode/localEnvironmentBootstraps",
+                        bridge::local_environment_bootstraps(gateway_port, &focus_secret),
+                    );
                 }
                 _ => {}
+            });
+
+            // SIGTERM/SIGINT (kill, Ctrl-C, the benchmark) quit cleanly so the
+            // Node server is stopped instead of orphaned.
+            let quit = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                use tokio::signal::unix::{signal, SignalKind};
+                let (Ok(mut term), Ok(mut int)) = (signal(SignalKind::terminate()), signal(SignalKind::interrupt())) else {
+                    return;
+                };
+                tokio::select! {
+                    _ = term.recv() => {}
+                    _ = int.recv() => {}
+                }
+                quit.exit(0);
             });
 
             // Bootstrap tokens rotate every 12 h; keep the page's copy current.
@@ -305,19 +409,47 @@ mod tests {
     }
 
     #[test]
-    fn only_app_pages_may_load() {
-        assert!(is_app_url(&"rscode://localhost/threads/1".parse().unwrap()));
-        assert!(!is_app_url(&"https://evil.example/".parse().unwrap()));
-        assert!(!is_app_url(&"rscode://other/".parse().unwrap()));
+    fn navigation_policy_allows_iframes_and_guards_the_main_frame() {
+        let url = |s: &str| s.parse::<url::Url>().unwrap();
+        // Iframe content upstream renders: srcdoc, blob, data, http(s) apps and previews.
+        for ok in ["rscode://localhost/threads/1", "about:srcdoc", "about:blank", "blob:rscode://localhost/x", "data:text/html,hi", "http://127.0.0.1:5173/", "https://mcp.example/app"] {
+            assert!(allow_navigation(&url(ok)), "{ok}");
+        }
+        for blocked in ["file:///etc/passwd", "javascript:alert(1)", "vscode://file/x"] {
+            assert!(!allow_navigation(&url(blocked)), "{blocked}");
+        }
+        assert!(!main_frame_escaped(&url("rscode://localhost/settings")));
+        assert!(!main_frame_escaped(&url("about:blank")));
+        assert!(main_frame_escaped(&url("https://evil.example/")));
+        assert!(main_frame_escaped(&url("rscode://other/")));
     }
 
     #[test]
-    fn upstream_home_is_refused() {
-        std::env::set_var("RSCODE_HOME", user_home().join(".t3/userdata"));
-        assert!(resolve_home().is_err());
-        std::env::set_var("RSCODE_HOME", user_home().join(".rscode-test"));
-        assert!(resolve_home().is_ok());
-        std::env::remove_var("RSCODE_HOME");
+    fn upstream_home_is_refused_however_it_is_spelled() {
+        let base = std::env::temp_dir().join(format!("rscode-home-{}", std::process::id()));
+        let upstream = base.join(".t3");
+        std::fs::create_dir_all(upstream.join("userdata")).unwrap();
+        assert!(is_inside(&upstream.join("userdata"), &upstream));
+        assert!(is_inside(&upstream.join("not-created-yet/deeper"), &upstream));
+        assert!(is_inside(&base.join(".T3/new"), &upstream), "APFS is case-insensitive");
+        assert!(is_inside(&base.join("elsewhere/../.t3/x"), &upstream));
+        std::os::unix::fs::symlink(&upstream, base.join("link")).ok();
+        assert!(is_inside(&base.join("link/x"), &upstream));
+        assert!(!is_inside(&base.join(".rscode"), &upstream));
+        assert!(!is_inside(&base.join(".t3code"), &upstream));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn slow_probes_are_cut_off() {
+        let mut slow = std::process::Command::new("sh");
+        slow.args(["-c", "sleep 5; echo late"]);
+        let started = std::time::Instant::now();
+        assert_eq!(output_within(slow, Duration::from_millis(200)), None);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let mut fast = std::process::Command::new("sh");
+        fast.args(["-c", "echo /usr/bin/node"]);
+        assert_eq!(output_within(fast, Duration::from_secs(5)).as_deref(), Some("/usr/bin/node\n"));
     }
 
     /// The init script must not leak the config into the page's globals.

@@ -79,13 +79,22 @@
   const syncInset = () => document.documentElement.style.setProperty("--desktop-window-controls-inset", "90px");
   window.addEventListener("DOMContentLoaded", syncInset, { once: true });
 
-  // WKWebView ignores -webkit-app-region, so drag the window from the same
-  // regions upstream marks: .drag-region minus its no-drag controls (index.css).
-  const NO_DRAG = "button, input, textarea, select, a, [data-drag-region-clipped-no-drag], [class*='no-drag']";
+  // WKWebView ignores -webkit-app-region, so drag the window from the regions
+  // upstream marks (index.css .drag-region and the [-webkit-app-region:drag]
+  // utility) minus their no-drag controls. No-drag overlays can be
+  // pointer-events-none, so they are hit-tested by geometry, not event target.
+  const DRAG = ".drag-region, [class*='app-region:drag']";
+  const NO_DRAG_TARGET = "button, input, textarea, select, a, [contenteditable='true']";
+  const NO_DRAG_ZONE = "[class*='no-drag'], [data-drag-region-clipped-no-drag]";
+  const inNoDragZone = (x, y) =>
+    [...document.querySelectorAll(NO_DRAG_ZONE)].some((el) => {
+      const r = el.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    });
   window.addEventListener("mousedown", (event) => {
     if (event.button !== 0 || !(event.target instanceof Element)) return;
-    const region = event.target.closest(".drag-region");
-    if (!region || event.target.closest(NO_DRAG)) return;
+    if (!event.target.closest(DRAG) || event.target.closest(NO_DRAG_TARGET)) return;
+    if (inNoDragZone(event.clientX, event.clientY)) return;
     const win = window.__TAURI__.window.getCurrentWindow();
     if (event.detail === 2) {
       win.toggleMaximize();
@@ -93,6 +102,22 @@
       win.startDragging();
     }
   });
+
+  // Main-frame links to other origins open in the browser, as Electron's
+  // will-navigate guard does. target=_blank links reach Rust's new-window
+  // handler instead; Rust's page-load guard catches anything else.
+  const openOutside = (event) => {
+    if (event.defaultPrevented || !(event.target instanceof Element)) return;
+    const link = event.target.closest("a[href]");
+    if (!link || link.hasAttribute("download")) return;
+    const url = new URL(link.href, location.href);
+    if (url.origin === location.origin || !/^https?:$/.test(url.protocol)) return;
+    if (link.target && link.target !== "_self") return;
+    event.preventDefault();
+    bridge.openExternal(url.href);
+  };
+  document.addEventListener("click", openOutside);
+  document.addEventListener("auxclick", (event) => event.button === 1 && openOutside(event));
 
   Object.defineProperty(window, "desktopBridge", { value: Object.freeze(bridge), enumerable: true });
 })();

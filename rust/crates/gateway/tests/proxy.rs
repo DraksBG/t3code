@@ -295,13 +295,24 @@ async fn discard_gets_one_void_exit_and_nothing_else() {
     assert!(tokio::time::timeout(Duration::from_millis(200), ws.next()).await.is_err(), "no handler output after the ack");
 }
 
+static NOTIFIED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+struct CountCalls;
+#[async_trait]
+impl NativeMethod for CountCalls {
+    async fn call(&self, _request: wire::Request, sink: ResponseSink) {
+        NOTIFIED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        sink.succeed(&json!("would be a reply")).await;
+    }
+}
+
 #[tokio::test]
-async fn notifications_get_no_reply() {
+async fn notifications_run_but_get_no_reply() {
     let up = fake_upstream().await;
-    let gw = start_gateway(up.addr, ForceNode::None, registry()).await;
+    let gw = start_gateway(up.addr, ForceNode::None, Registry::new().register("test.notify", CountCalls)).await;
     let mut ws = connect(gw).await;
-    ws.send(Message::Text(r#"{"_tag":"Request","id":"6","tag":"test.echo","payload":1,"headers":[],"isNotification":true}"#.into())).await.unwrap();
+    ws.send(Message::Text(r#"{"_tag":"Request","id":"6","tag":"test.notify","payload":1,"headers":[],"isNotification":true}"#.into())).await.unwrap();
     assert!(tokio::time::timeout(Duration::from_millis(200), ws.next()).await.is_err());
+    assert_eq!(NOTIFIED.load(std::sync::atomic::Ordering::SeqCst), 1, "the handler must still run");
 }
 
 #[tokio::test]
@@ -363,20 +374,37 @@ async fn upstream_dying_closes_the_client_with_1011() {
 }
 
 #[tokio::test]
-async fn reused_request_id_aborts_the_previous_handler() {
+async fn reused_request_id_is_ignored_like_effect() {
     let mut up = fake_upstream().await;
     let gw = start_gateway(up.addr, ForceNode::None, registry()).await;
     let mut ws = connect(gw).await;
-    let req = r#"{"_tag":"Request","id":"5","tag":"test.forever","payload":null,"headers":[]}"#;
-    ws.send(Message::Text(req.into())).await.unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&next_text(&mut ws).await).unwrap()["_tag"], "Chunk");
-    ws.send(Message::Text(req.into())).await.unwrap();
-    assert_eq!(serde_json::from_str::<Value>(&next_text(&mut ws).await).unwrap()["_tag"], "Chunk");
-    ws.send(Message::Text(r#"{"_tag":"Interrupt","requestId":"5","interruptors":[]}"#.into())).await.unwrap();
+    let first = r#"{"_tag":"Request","id":"5","tag":"test.count","payload":null,"headers":[]}"#;
+    ws.send(Message::Text(first.into())).await.unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&next_text(&mut ws).await).unwrap()["values"][0], 0);
+    // Same id while the first is still running: Effect ignores it (RpcServer.ts client.fibers check).
+    ws.send(Message::Text(r#"{"_tag":"Request","id":"5","tag":"test.echo","payload":1,"headers":[]}"#.into())).await.unwrap();
+    assert!(tokio::time::timeout(Duration::from_millis(150), ws.next()).await.is_err(), "the duplicate gets no reply");
+    // The first stream carries on to its end.
+    for i in 1..3 {
+        ws.send(Message::Text(r#"{"_tag":"Ack","requestId":"5"}"#.into())).await.unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&next_text(&mut ws).await).unwrap()["values"][0], i);
+    }
+    ws.send(Message::Text(r#"{"_tag":"Ack","requestId":"5"}"#.into())).await.unwrap();
     let v: Value = serde_json::from_str(&next_text(&mut ws).await).unwrap();
-    assert_eq!(v["exit"]["cause"][0]["_tag"], "Interrupt");
-    assert!(tokio::time::timeout(Duration::from_millis(200), ws.next()).await.is_err(), "exactly one interrupt exit");
+    assert_eq!(v["exit"]["_tag"], "Success");
     assert!(up.frames.try_recv().is_err());
+}
+
+#[tokio::test]
+async fn interrupting_a_discarded_request_sends_nothing() {
+    let up = fake_upstream().await;
+    let gw = start_gateway(up.addr, ForceNode::None, registry()).await;
+    let mut ws = connect(gw).await;
+    ws.send(Message::Text(r#"{"_tag":"Request","id":"3","tag":"test.forever","payload":null,"headers":[],"discard":true}"#.into())).await.unwrap();
+    let v: Value = serde_json::from_str(&next_text(&mut ws).await).unwrap();
+    assert_eq!(v["exit"], json!({"_tag":"Success"}));
+    ws.send(Message::Text(r#"{"_tag":"Interrupt","requestId":"3","interruptors":[]}"#.into())).await.unwrap();
+    assert!(tokio::time::timeout(Duration::from_millis(200), ws.next()).await.is_err(), "acknowledged requests get no interrupt Exit");
 }
 
 /// The window lists mirror upstream; fail loudly when upstream changes them.
@@ -417,4 +445,22 @@ fn window_lists_match_upstream_sources() {
         .collect();
     assert_eq!(gateway::BYTE_WINDOWED_STREAMS, bytes.iter().map(String::as_str).collect::<Vec<_>>().as_slice());
     assert!(shared.contains(r#"const PART_PREFIX = "\u001e";"#), "frame part prefix changed upstream");
+}
+
+
+/// status.json and the shipped registry must agree: a method is "native" in
+/// the parity checklist exactly when native_registry() runs it.
+#[test]
+fn parity_status_matches_the_shipped_registry() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let status: Value = serde_json::from_str(&std::fs::read_to_string(root.join("parity/status.json")).unwrap()).unwrap();
+    let mut claimed: Vec<String> = status["server"]
+        .as_object()
+        .map(|m| m.iter().filter(|(_, e)| e["status"] == "native").map(|(k, _)| k.clone()).collect())
+        .unwrap_or_default();
+    claimed.sort();
+    let registry = gateway::native_registry();
+    let mut shipped: Vec<String> = registry.tags().map(str::to_owned).collect();
+    shipped.sort();
+    assert_eq!(claimed, shipped);
 }

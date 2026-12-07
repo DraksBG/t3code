@@ -198,32 +198,52 @@ impl Supervisor {
         let (watch_current, watch_stopping) = (current.clone(), stopping.clone());
         std::thread::spawn(move || {
             let mut restarts: Vec<Instant> = Vec::new();
-            while !watch_stopping.load(Ordering::SeqCst) {
+            loop {
                 std::thread::sleep(Duration::from_millis(500));
-                let mut guard = watch_current.lock().expect("backend lock");
-                let died = guard.as_mut().is_some_and(Backend::exited);
-                if !died || watch_stopping.load(Ordering::SeqCst) {
+                if watch_stopping.load(Ordering::SeqCst) {
+                    return;
+                }
+                // Hold the lock only to look; never across a restart, or quitting
+                // during one would wait for it.
+                let died = {
+                    let mut guard = watch_current.lock().expect("backend lock");
+                    if guard.as_mut().is_some_and(Backend::exited) {
+                        guard.take();
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if !died {
                     continue;
                 }
                 restarts.retain(|t| t.elapsed() < RESTART_WINDOW);
                 if restarts.len() >= MAX_RESTARTS {
-                    guard.take();
                     on_give_up(format!("The server stopped {MAX_RESTARTS} times in {} minutes.", RESTART_WINDOW.as_secs() / 60));
                     return;
                 }
                 restarts.push(Instant::now());
                 tracing::warn!(attempt = restarts.len(), "node server exited; restarting");
                 std::thread::sleep(Duration::from_millis(500 * restarts.len() as u64));
-                *guard = match Backend::start(&spec).and_then(|mut b| b.wait_until_listening(ready_timeout).map(|_| b)) {
-                    Ok(b) => Some(b),
+                if watch_stopping.load(Ordering::SeqCst) {
+                    return;
+                }
+                let restarted = Backend::start(&spec).and_then(|mut b| b.wait_until_listening(ready_timeout).map(|_| b));
+                match restarted {
+                    Ok(backend) => {
+                        let mut guard = watch_current.lock().expect("backend lock");
+                        if watch_stopping.load(Ordering::SeqCst) {
+                            drop(guard);
+                            drop(backend); // quit arrived mid-restart: stop it again
+                            return;
+                        }
+                        *guard = Some(backend);
+                    }
                     Err(e) => {
                         tracing::error!(%e, "restart failed");
-                        None
+                        on_give_up("The server could not be restarted.".to_owned());
+                        return;
                     }
-                };
-                if guard.is_none() {
-                    on_give_up("The server could not be restarted.".to_owned());
-                    return;
                 }
             }
         });
@@ -322,6 +342,48 @@ mod tests {
         }
         assert!(env.contains("T3CODE_DEV_ALLOWED_ORIGINS=rscode://localhost"));
         drop(backend);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A stand-in server: reads its port from the fd-3 bootstrap, listens, and
+    /// exits after `life` seconds; each start appends a line to `starts`.
+    fn fake_server(dir: &std::path::Path, life: &str) -> Option<PathBuf> {
+        if std::process::Command::new("python3").arg("--version").output().is_err() {
+            return None;
+        }
+        let script = dir.join("fake-server.py");
+        let starts = dir.join("starts.txt");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/usr/bin/env python3\nimport json, os, socket, time\nport = json.loads(os.fdopen(3).readline())['port']\nopen({starts:?}, 'a').write('start\\n')\ns = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\ns.bind(('127.0.0.1', port)); s.listen()\nn = len(open({starts:?}).readlines())\ntime.sleep({life} if n == 1 else 30)\n",
+                starts = starts.display().to_string(),
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        Some(script)
+    }
+
+    #[test]
+    fn supervisor_restarts_a_crashed_server_and_stops_promptly() {
+        let dir = std::env::temp_dir().join(format!("rscode-sup-{}", random_token()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let Some(node) = fake_server(&dir, "1") else { return };
+        let spec = BackendSpec { node, entry: dir.join("unused"), bootstrap: bootstrap(free_port().unwrap(), &dir), extra_allowed_origins: vec![] };
+        let gave_up = Arc::new(AtomicBool::new(false));
+        let flag = gave_up.clone();
+        let supervisor = Supervisor::start(spec, Duration::from_secs(10), move |_| flag.store(true, Ordering::SeqCst)).unwrap();
+        let starts = dir.join("starts.txt");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while std::fs::read_to_string(&starts).map_or(0, |s| s.lines().count()) < 2 {
+            assert!(Instant::now() < deadline, "no restart after the crash");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!gave_up.load(Ordering::SeqCst));
+        let stopping = Instant::now();
+        supervisor.stop();
+        assert!(stopping.elapsed() < Duration::from_secs(6), "stop must not wait on the watcher");
         let _ = std::fs::remove_dir_all(dir);
     }
 

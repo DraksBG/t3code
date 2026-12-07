@@ -58,7 +58,8 @@ pub async fn exchange(http_base_url: &str, credential: &str, timeout: Duration) 
             if status.is_success() {
                 let parsed: AccessTokenResult = serde_json::from_slice(&body).map_err(|e| (true, e.to_string()))?;
                 // Refresh at half-life so a token never expires mid-use.
-                let lifetime = Duration::from_secs_f64((parsed.expires_in / 2.0).max(0.0));
+                let half = if parsed.expires_in.is_finite() { (parsed.expires_in / 2.0).clamp(0.0, 86_400.0) } else { 0.0 };
+                let lifetime = Duration::from_secs_f64(half);
                 return Ok(BearerToken { token: parsed.access_token, refresh_after: Instant::now() + lifetime });
             }
             let fatal = status.is_client_error();

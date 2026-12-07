@@ -147,12 +147,12 @@ pub(crate) enum Reply {
 pub struct ResponseSink {
     id: RequestId,
     reply: Reply,
-    tx: mpsc::Sender<String>,
+    tx: mpsc::Sender<(RequestId, String)>,
     window: Arc<AckWindow>,
 }
 
 impl ResponseSink {
-    pub(crate) fn new(id: RequestId, reply: Reply, tx: mpsc::Sender<String>, window: Arc<AckWindow>) -> Self {
+    pub(crate) fn new(id: RequestId, reply: Reply, tx: mpsc::Sender<(RequestId, String)>, window: Arc<AckWindow>) -> Self {
         Self { id, reply, tx, window }
     }
 
@@ -163,7 +163,7 @@ impl ResponseSink {
     async fn send(&self, frame: String) {
         if self.reply == Reply::All {
             // A closed channel means the client left; the handler is aborted next.
-            let _ = self.tx.send(frame).await;
+            let _ = self.tx.send((self.id.clone(), frame)).await;
         }
     }
 
