@@ -17,7 +17,7 @@ import { mkdtempSync, readdirSync, readFileSync, writeFileSync, mkdirSync, exist
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 import assert from "node:assert/strict";
 
@@ -97,9 +97,15 @@ async function waitForPort(port, child, timeoutMs = 60_000) {
   throw new Error(`port ${port} never answered`);
 }
 
+// packages/shared/src/desktopBootstrapToken.ts: the app sends a secret and
+// derives 12-hour tokens, so parity runs the same path.
+const currentToken = (secret) =>
+  createHmac("sha256", secret).update(`t3-desktop-bootstrap:${Math.floor(Date.now() / (12 * 60 * 60 * 1000))}`).digest("hex");
+
 async function startNode(home) {
   const port = await freePort();
-  const token = randomBytes(32).toString("hex");
+  const secret = randomBytes(32).toString("hex");
+  const token = currentToken(secret);
   const entry = opt("--server-entry", join(repo, "apps/server/dist/bin.mjs"));
   const child = spawn(opt("--node", process.execPath), [entry, "--bootstrap-fd", "3"], {
     stdio: ["ignore", "pipe", "pipe", "pipe"],
@@ -116,6 +122,7 @@ async function startNode(home) {
       t3Home: home,
       host: "127.0.0.1",
       desktopBootstrapToken: token,
+      desktopBootstrapSecret: secret,
       tailscaleServeEnabled: false,
       tailscaleServePort: 443,
       desktopAppUpdate: false,
@@ -225,7 +232,7 @@ async function runScenario(scenario, httpPort, nodeToken) {
   await Promise.race([allDone, new Promise((r) => setTimeout(r, scenario.timeoutMs ?? 5000))]);
   ws.close();
   // A stream that never exits is a failure, not a shorter golden.
-  if (pending.size > 0 && !scenario.allowOpenStreams) {
+  if (pending.size > 0) {
     throw new Error(`no Exit for ${[...pending.entries()].map(([id, tag]) => `${tag} (#${id})`).join(", ")}`);
   }
   return frames.filter((f) => f._tag !== "Pong");
@@ -275,6 +282,10 @@ async function main() {
   mkdirSync(goldens, { recursive: true });
   const only = opt("--only");
   const files = readdirSync(dir).filter((f) => f.endsWith(".json") && (!only || f.startsWith(only)));
+  if (files.length === 0) {
+    console.error(only ? `no scenario matches --only ${only}` : `no scenarios in ${dir}`);
+    process.exit(1);
+  }
   let failed = 0;
   for (const file of files) {
     const scenario = JSON.parse(readFileSync(join(dir, file), "utf8"));

@@ -13,8 +13,15 @@
 # rscode starts are counted for rscode (re-scanned every sample); keep Safari
 # and other WebKit apps idle while it runs. Electron's helpers are children.
 #
-# Both apps run against throwaway homes (T3CODE_HOME / RSCODE_HOME), so your
-# T3 Code data is never opened. A sample that cannot be read aborts the run.
+# Upstream T3 Code runs exactly as when you open it (its own profile and data;
+# Electron's profile folder cannot be redirected), so only run this yourself,
+# never unattended. rscode runs on a throwaway home; --copy-state seeds it with
+# a copy of your T3 Code thread database for a like-for-like comparison.
+# A sample that cannot be read, or a startup that never finishes, aborts.
+#
+# Regression gate: rscode's mean is compared with a pinned baseline per
+# scenario (results/baseline-<scenario>.mean, set by the first run or
+# --set-baseline) and fails above +5%.
 #
 # Env / flags:
 #   --electron PATH   upstream app bundle (default: newest /Applications/T3 Code*.app)
@@ -25,7 +32,7 @@ set -euo pipefail
 [ "$(uname)" = Darwin ] || { echo "macOS only" >&2; exit 2; }
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-SCENARIO=idle DURATION=60 INTERVAL=5 SETTLE=20 ONLY="" BUILD=""
+SCENARIO=idle DURATION=60 INTERVAL=5 SETTLE=20 ONLY="" BUILD="" COPY_STATE="" SET_BASELINE=""
 ELECTRON="" RSCODE="$HERE/../target/release/bundle/macos/rscode.app"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -38,6 +45,8 @@ while [ $# -gt 0 ]; do
     --rscode) RSCODE="$2"; shift ;;
     --only) ONLY="$2"; shift ;;
     --build) BUILD=1 ;;
+    --copy-state) COPY_STATE=1 ;;
+    --set-baseline) SET_BASELINE=1 ;;
     *) echo "unknown flag $1" >&2; exit 2 ;;
   esac
   shift
@@ -70,16 +79,26 @@ descendants() { # root pid -> root + all descendants
 
 webkit_pids() { pgrep -f 'com\.apple\.WebKit\.(WebContent|Networking|GPU)' 2>/dev/null | sort -n || true; }
 
-sample_app() { # name executable home-env-var
-  local name="$1" exe="$2" home_var="$3"
+sample_app() { # name executable
+  local name="$1" exe="$2"
   if pgrep -f "$exe" >/dev/null 2>&1; then
     echo "$name is already running; quit it first so the benchmark owns the process" >&2
     return 1
   fi
-  local home; home="$(mktemp -d "/tmp/rscode-bench-$name.XXXXXX")"
+  local home=""
   local before_webkit; before_webkit="$(webkit_pids)"
   local t0; t0=$(date +%s)
-  env -u T3CODE_HOME -u RSCODE_HOME "$home_var=$home" "$exe" >"$OUT/$name.log" 2>&1 &
+  if [ "$name" = rscode ]; then
+    home="$(mktemp -d /tmp/rscode-bench-home.XXXXXX)"
+    if [ -n "$COPY_STATE" ] && [ -f "$HOME/.t3/userdata/statev2.sqlite" ]; then
+      mkdir -p "$home/userdata"
+      # A read-only copy; T3 Code is not running, so the file is consistent.
+      cp "$HOME/.t3/userdata/statev2.sqlite" "$home/userdata/statev2.sqlite"
+    fi
+    env -u T3CODE_HOME RSCODE_HOME="$home" "$exe" >"$OUT/$name.log" 2>&1 &
+  else
+    "$exe" >"$OUT/$name.log" 2>&1 &
+  fi
   local root=$!
   # Startup proxy: seconds until the tree has a listening TCP socket (backend up).
   local startup="timeout"
@@ -90,6 +109,12 @@ sample_app() { # name executable home-env-var
     fi
     sleep 0.1
   done
+  if [ "$startup" = timeout ]; then
+    kill -TERM "$root" 2>/dev/null || true
+    wait "$root" 2>/dev/null || true
+    echo "$name never started its server (60 s); see $OUT/$name.log" | tee -a "$OUT/summary.txt" >&2
+    return 1
+  fi
   echo "$name: backend listening after ${startup}s" | tee -a "$OUT/summary.txt"
   if [ "$SCENARIO" = manual ]; then
     osascript -e "display notification \"Use $name now: open your usual Claude threads. Sampling for ${DURATION}s.\" with title \"rscode benchmark\"" >/dev/null 2>&1 || true
@@ -117,7 +142,9 @@ sample_app() { # name executable home-env-var
   # Stop only the PID we started; its children exit with it.
   kill -TERM "$root" 2>/dev/null || true
   wait "$root" 2>/dev/null || true
-  rm -rf "$home"
+  # Give the app's server a moment to exit before its home disappears.
+  sleep 2
+  [ -n "$home" ] && rm -rf "$home"
   if [ -n "$failed" ]; then
     echo "$failed" | tee -a "$OUT/summary.txt" >&2
     return 1
@@ -135,11 +162,11 @@ if [ -n "$BUILD" ]; then
 fi
 if [ "$ONLY" != rscode ]; then
   [ -n "$ELECTRON" ] && [ -d "$ELECTRON" ] || { echo "upstream app not found; pass --electron" >&2; exit 1; }
-  sample_app electron "$(executable_of "$ELECTRON")" T3CODE_HOME
+  sample_app electron "$(executable_of "$ELECTRON")"
 fi
 if [ "$ONLY" != electron ]; then
   [ -d "$RSCODE" ] || { echo "rscode app not found at $RSCODE; build with --build or cargo tauri build" >&2; exit 1; }
-  sample_app rscode "$(executable_of "$RSCODE")" RSCODE_HOME
+  sample_app rscode "$(executable_of "$RSCODE")"
 fi
 
 awk -F, 'NR > 1 { n[$1]++; s[$1]+=$4; if ($4 > m[$1]) m[$1]=$4; v[$1, n[$1]]=$4 }
@@ -147,18 +174,20 @@ awk -F, 'NR > 1 { n[$1]++; s[$1]+=$4; if ($4 > m[$1]) m[$1]=$4; v[$1, n[$1]]=$4 
     print "\n| App | Samples | Mean MB | Peak MB |"; print "| --- | ---: | ---: | ---: |"
     for (a in n) printf "| %s | %d | %.0f | %.0f |\n", a, n[a], s[a]/n[a], m[a]
   }' "$CSV" | tee -a "$OUT/summary.txt"
-# Regression gate: rscode's mean may not grow more than 5% over the previous
-# run of the same scenario.
-mean_of() { awk -F, -v app=rscode 'NR > 1 && $1 == app { s += $4; n++ } END { if (n) printf "%.1f", s / n }' "$1"; }
-PREV="$(ls -d "$HERE"/results/*-"$SCENARIO" 2>/dev/null | grep -v "^$OUT$" | sort | tail -1 || true)"
-NOW_MEAN="$(mean_of "$CSV")"
-if [ -n "$PREV" ] && [ -f "$PREV/samples.csv" ] && [ -n "$NOW_MEAN" ]; then
-  PREV_MEAN="$(mean_of "$PREV/samples.csv")"
-  if [ -n "$PREV_MEAN" ] && awk -v a="$NOW_MEAN" -v b="$PREV_MEAN" 'BEGIN { exit !(a > b * 1.05) }'; then
-    echo "REGRESSION: rscode mean ${NOW_MEAN} MB vs ${PREV_MEAN} MB in $(basename "$PREV") (> 5%)" | tee -a "$OUT/summary.txt"
+# Regression gate against the pinned baseline (not the previous run, which
+# would let small regressions accumulate).
+NOW_MEAN="$(awk -F, 'NR > 1 && $1 == "rscode" { s += $4; n++ } END { if (n) printf "%.1f", s / n }' "$CSV")"
+BASELINE="$HERE/results/baseline-$SCENARIO$([ -n "$COPY_STATE" ] && echo -copied).mean"
+if [ -n "$NOW_MEAN" ]; then
+  if [ -n "$SET_BASELINE" ] || [ ! -f "$BASELINE" ]; then
+    echo "$NOW_MEAN" >"$BASELINE"
+    echo "baseline for $SCENARIO set to ${NOW_MEAN} MB" | tee -a "$OUT/summary.txt"
+  elif awk -v a="$NOW_MEAN" -v b="$(cat "$BASELINE")" 'BEGIN { exit !(a > b * 1.05) }'; then
+    echo "REGRESSION: rscode mean ${NOW_MEAN} MB vs baseline $(cat "$BASELINE") MB (> 5%)" | tee -a "$OUT/summary.txt"
     echo "results: $OUT"
     exit 3
+  else
+    echo "rscode mean ${NOW_MEAN} MB vs baseline $(cat "$BASELINE") MB: within 5%" | tee -a "$OUT/summary.txt"
   fi
-  echo "rscode mean ${NOW_MEAN} MB vs previous ${PREV_MEAN} MB: within 5%" | tee -a "$OUT/summary.txt"
 fi
 echo "results: $OUT"

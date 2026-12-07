@@ -36,6 +36,18 @@ push() {
   [ "${RSCODE_NO_PUSH:-}" = 1 ] || git -c push.negotiate=true push -q origin "$@"
 }
 
+# One run at a time (launchd plus a manual kickstart would share a worktree).
+LOCK_DIR="$LOG_DIR/.running"
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  if kill -0 "$(cat "$LOCK_DIR/pid" 2>/dev/null)" 2>/dev/null; then
+    echo "another sync is running (PID $(cat "$LOCK_DIR/pid"))"
+    exit 0
+  fi
+  rm -rf "$LOCK_DIR" && mkdir "$LOCK_DIR"
+fi
+echo $$ >"$LOCK_DIR/pid"
+trap 'rm -rf "$LOCK_DIR"' EXIT
+
 git -C "$REPO" remote get-url upstream >/dev/null 2>&1 || git -C "$REPO" remote add upstream https://github.com/pingdotgg/t3code.git
 git -C "$REPO" fetch -q upstream main
 git -C "$REPO" fetch -q origin
@@ -49,6 +61,12 @@ if [ "$OLD" = "$NEW" ]; then
 fi
 
 [ -d "$WT" ] || git -C "$REPO" worktree add -q --detach "$WT" origin/rust-port
+# reset/clean below must only ever run in the sync's own worktree.
+COMMON="$(cd "$REPO" && cd "$(git rev-parse --git-common-dir)" && pwd)"
+[ "$(cd "$WT" && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd)" = "$COMMON" ] \
+  || fail "$WT is not a worktree of $REPO; refusing to reset it"
+[ "$(cd "$WT" && git rev-parse --show-toplevel)" != "$(cd "$REPO" && git rev-parse --show-toplevel)" ] \
+  || fail "the sync worktree must not be your checkout"
 cd "$WT"
 git checkout -q --detach origin/rust-port
 git reset -q --hard origin/rust-port
@@ -64,20 +82,25 @@ git merge -q --no-edit -m "chore(rust): merge upstream ${NEW:0:10}" "$NEW" || {
 }
 node rust/tools/bridge-spec.mjs >/dev/null
 node rust/tools/parity-inventory.mjs >/dev/null || fail "parity inventory rejected status.json after the merge"
-(cd rust && cargo test --workspace --quiet) >"$LOG_DIR/$STAMP.test.log" 2>&1 || fail "cargo test failed after merge"
+{ (cd rust && cargo test --workspace --quiet) && node rust/desktop/bridge.test.mjs; } >"$LOG_DIR/$STAMP.test.log" 2>&1 || fail "tests failed after merge"
 
 # Record the merged commit only now that everything passed.
 echo "$NEW" >rust/parity/upstream.lock
 git add rust/docs/PARITY.md rust/desktop/bridge-spec.json rust/parity/upstream.lock
 git commit -q -m "chore(rust): regenerate parity files for upstream ${NEW:0:10}"
-# main mirrors upstream exactly; lease on the main we just fetched.
-push "$NEW:refs/heads/main" "--force-with-lease=main:$(git -C "$REPO" rev-parse origin/main)"
 push HEAD:refs/heads/rust-port
 MERGED="$(git rev-parse HEAD)"
+# main mirrors upstream: fast-forward only, so fork commits there are never lost.
+push "$NEW:refs/heads/main" || notify "main is not a fast-forward of upstream; left as is"
 
 if [ -n "${RSCODE_PORT_AGENT:-}" ] && node -e "process.exit(require('$LOG_DIR/$STAMP.json').needsPortWork ? 0 : 1)"; then
-  BRANCH="port/$STAMP"
-  git checkout -q -B "$BRANCH" "$MERGED"
+  # One branch per upstream commit; an existing one may hold review fixes, so it is never reset.
+  BRANCH="port/${NEW:0:10}"
+  if git -C "$REPO" rev-parse -q --verify "origin/$BRANCH" >/dev/null; then
+    notify "Upstream ${NEW:0:10} merged. $BRANCH already exists; not redrafting"
+    exit 0
+  fi
+  git checkout -q -b "$BRANCH" "$MERGED"
   {
     echo "Follow rust/AGENTS.md exactly. Port these upstream changes to the Rust/Tauri code under rust/ on branch $BRANCH."
     echo "Do not edit files outside rust/. Run cargo test and clippy. Commit when green. Do not merge."
@@ -97,8 +120,7 @@ if [ -n "${RSCODE_PORT_AGENT:-}" ] && node -e "process.exit(require('$LOG_DIR/$S
         git diff "$MERGED..$BRANCH"
       } | eval "$RSCODE_REVIEW_AGENT" >"$LOG_DIR/$STAMP.review.md" 2>&1 || true
     fi
-    REMOTE_PORT="$(git -C "$REPO" rev-parse -q --verify "origin/$BRANCH" || true)"
-    push "$BRANCH" "--force-with-lease=$BRANCH:$REMOTE_PORT"
+    push "$BRANCH"
     notify "Upstream ${NEW:0:10} merged. Port draft on $BRANCH; review in $STAMP.review.md"
   fi
   git checkout -q --detach "$MERGED"

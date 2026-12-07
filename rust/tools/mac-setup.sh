@@ -38,6 +38,7 @@ vp run --filter @t3tools/web build
 
 step "Rust tests"
 (cd rust && cargo test --workspace --quiet)
+node rust/desktop/bridge.test.mjs
 
 step "Building rscode.app"
 (cd rust/desktop && cargo tauri build --config tauri.release.conf.json)

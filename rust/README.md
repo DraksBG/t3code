@@ -41,7 +41,8 @@ Overrides: `RSCODE_NODE`, `RSCODE_SERVER_ENTRY`, `RSCODE_WEB_DIST`, `RSCODE_HOME
 ## Test
 
 ```sh
-cd rust && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings
+cd rust && cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && cd ..
+node rust/desktop/bridge.test.mjs
 node rust/tools/parity-inventory.mjs --check && node rust/tools/bridge-spec.mjs --check
 node rust/tools/parity-run.mjs --record       # once, from upstream Node
 node rust/tools/parity-run.mjs                # gateway must equal Node and the goldens
@@ -49,10 +50,11 @@ node rust/tools/parity-run.mjs                # gateway must equal Node and the 
 
 ## Benchmark against upstream T3 Code
 
-Quit T3 Code first; the script launches both apps itself.
+Quit T3 Code first; the script launches both apps itself. Upstream T3 Code runs on its normal data, as when you open it; rscode runs on a throwaway home.
 
 ```sh
 rust/bench/run.sh --quick                     # idle, 60 s each
+rust/bench/run.sh --quick --copy-state        # rscode gets a copy of your thread database
 rust/bench/run.sh --scenario manual --duration 300   # you open Claude threads while it samples
 ```
 
