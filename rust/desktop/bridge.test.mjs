@@ -13,6 +13,9 @@ function load() {
   const handlers = {};
   const on = (target) => (type, fn) => ((handlers[`${target}:${type}`] ??= []).push(fn));
   const window = {
+    isSecureContext: true,
+    crypto: globalThis.crypto,
+    WebSocket: function WebSocket() {},
     addEventListener: on("window"),
     __TAURI_INTERNALS__: { invoke: (cmd, args) => (invokes.push([cmd, args]), Promise.resolve(true)) },
     __TAURI__: {
@@ -29,8 +32,12 @@ function load() {
   globalThis.Element = class {};
   window.Object = Object;
   // bridge.js defines window.desktopBridge via Object.defineProperty.
-  new Function("__RSCODE_CONFIG__", "window", "document", "location", "Element", source)(config, window, document, location, globalThis.Element);
-  return { bridge: window.desktopBridge, invokes, listens, handlers };
+  // A stub timer: the shim's rate-limit interval would keep Node alive.
+  const setInterval = () => 0;
+  new Function("__RSCODE_CONFIG__", "window", "document", "location", "Element", "setInterval", source)(
+    config, window, document, location, globalThis.Element, setInterval,
+  );
+  return { bridge: window.desktopBridge, invokes, listens, handlers, window };
 }
 
 function anchor(href, attrs = {}) {
@@ -47,6 +54,14 @@ function click(handlers, target, button = 0) {
   const event = { target, button, defaultPrevented: false, preventDefault: () => (prevented = true) };
   for (const fn of handlers["document:click"]) fn(event);
   return prevented;
+}
+
+{
+  const { invokes, handlers } = load();
+  const startup = invokes.find(([cmd]) => cmd === "bridge_log");
+  assert.match(startup[1].message, /secureContext=true cryptoSubtle=true/, "startup diagnostics are logged");
+  for (const fn of handlers["window:unhandledrejection"]) fn({ reason: new Error("boom") });
+  assert.match(invokes.at(-1)[1].message, /unhandled rejection: Error: boom/);
 }
 
 {

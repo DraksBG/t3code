@@ -29,7 +29,12 @@ pub const IMPLEMENTED_ASYNC: &[&str] = &[
     "installUpdate",
     "pickProjectFavicon",
     "pickThemeFiles",
+    "getConnectionCatalog",
+    "setConnectionCatalog",
 ];
+
+/// Members of grouped objects implemented in Rust.
+pub const IMPLEMENTED_GROUPED: &[&str] = &["webLinks.setReady", "appActivation.setReady"];
 
 /// packages/shared PROJECT_FAVICON_EXTENSIONS (image previews plus .icns); a test keeps it in sync.
 pub const PROJECT_FAVICON_EXTENSIONS: &[&str] = &[
@@ -109,6 +114,7 @@ pub struct Shell {
     pub state_dir: PathBuf,
     bearer: Mutex<Option<crate::auth::BearerToken>>,
     update_channel: Mutex<String>,
+    catalog: std::sync::OnceLock<crate::catalog::CatalogStore>,
 }
 
 /// What `getLocalEnvironmentBootstraps` returns: one primary environment,
@@ -131,11 +137,16 @@ impl Shell {
             .map(|c| c.trim().to_owned())
             .filter(|c| c == "latest" || c == "nightly")
             .unwrap_or_else(|| "latest".to_owned());
-        Self { backend_http_url, bootstrap_secret, state_dir, bearer: Mutex::new(None), update_channel: Mutex::new(channel) }
+        Self { backend_http_url, bootstrap_secret, state_dir, bearer: Mutex::new(None), update_channel: Mutex::new(channel), catalog: std::sync::OnceLock::new() }
     }
 
     fn client_settings_path(&self) -> PathBuf {
         self.state_dir.join("desktop/client-settings.json")
+    }
+
+    /// Opened on first use so the Keychain is only touched when the UI asks.
+    fn catalog(&self) -> &crate::catalog::CatalogStore {
+        self.catalog.get_or_init(|| crate::catalog::CatalogStore::open(self.state_dir.join("desktop/connection-catalog.json")))
     }
 }
 
@@ -148,6 +159,24 @@ fn arg(args: &[Value], i: usize) -> &Value {
 pub fn safe_external_url(raw: &str) -> Option<url::Url> {
     let url = url::Url::parse(raw).ok()?;
     matches!(url.scheme(), "http" | "https").then_some(url)
+}
+
+const WEBVIEW_LOG_MAX_BYTES: u64 = 2 * 1024 * 1024;
+
+/// Web-view console errors, warnings and uncaught errors, written to
+/// <home>/logs/webview.log so a failure in the UI leaves evidence.
+#[tauri::command]
+pub fn bridge_log(shell: tauri::State<'_, Arc<Shell>>, level: String, message: String) {
+    use std::io::Write;
+    let path = shell.state_dir.join("logs/webview.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > WEBVIEW_LOG_MAX_BYTES) {
+        let _ = std::fs::write(&path, b"[log truncated]\n");
+    }
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let message: String = message.chars().take(8000).collect();
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+        let _ = writeln!(file, "{secs} {level}: {message}");
+    }
 }
 
 /// Opens a vetted URL with macOS `open` off the async runtime.
@@ -210,6 +239,24 @@ pub async fn bridge_call(
             let picked = rx.await.map_err(|e| e.to_string())?;
             Ok(picked.map_or(Value::Null, |p| json!(p.display().to_string())))
         }
+        "getConnectionCatalog" => {
+            let store = shell.clone();
+            let catalog = tokio::task::spawn_blocking(move || store.catalog().get()).await.map_err(|e| e.to_string())?;
+            Ok(catalog.map_or(Value::Null, Value::String))
+        }
+        "setConnectionCatalog" => {
+            let catalog = arg(&args, 0).as_str().ok_or("catalog must be a string")?.to_owned();
+            let claim = arg(&args, 1).as_str().map(str::to_owned);
+            let store = shell.clone();
+            let stored = tokio::task::spawn_blocking(move || store.catalog().set(&catalog, claim.as_deref()))
+                .await
+                .map_err(|e| e.to_string())?
+                .map_err(|e| e.to_string())?;
+            Ok(json!(stored))
+        }
+        // rscode does not register deep links or activation requests yet, so
+        // there is never anything queued to deliver once the page is ready.
+        "webLinks.setReady" | "appActivation.setReady" => Ok(Value::Null),
         "pickProjectFavicon" => {
             let initial = arg(&args, 0).as_str().map(PathBuf::from);
             let (tx, rx) = tokio::sync::oneshot::channel();
@@ -369,6 +416,11 @@ mod tests {
         }
         for name in IMPLEMENTED_ASYNC {
             assert_eq!(kind(name), "async", "{name} must be async to match Electron");
+        }
+        for id in IMPLEMENTED_GROUPED {
+            let (group, member) = id.split_once('.').unwrap();
+            let entry = spec.iter().find(|m| m["name"] == group).unwrap_or_else(|| panic!("{group} missing"));
+            assert!(entry["members"].as_array().unwrap().iter().any(|m| m["name"] == member && m["kind"] == "async"), "{id}");
         }
     }
 }

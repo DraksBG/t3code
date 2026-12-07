@@ -12,6 +12,38 @@
 
   const invoke = (method, args) => tauri.invoke("bridge_call", { method, args });
 
+  // Diagnostics: console errors/warnings and uncaught errors go to
+  // ~/.rscode/logs/webview.log (rate-limited), so UI failures leave evidence.
+  const describe = (value) => {
+    if (value instanceof Error) return `${value.name}: ${value.message}\n${value.stack ?? ""}`;
+    if (typeof value === "string") return value;
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  };
+  let budget = 300;
+  setInterval(() => (budget = 300), 60_000);
+  const report = (level, parts) => {
+    if (budget-- <= 0) return;
+    try {
+      tauri.invoke("bridge_log", { level, message: parts.map(describe).join(" ") }).catch(() => {});
+    } catch {}
+  };
+  for (const level of ["error", "warn"]) {
+    const original = console[level].bind(console);
+    console[level] = (...args) => {
+      report(level, args);
+      original(...args);
+    };
+  }
+  window.addEventListener("error", (event) => report("error", [event.message, event.error ?? `${event.filename}:${event.lineno}`]));
+  window.addEventListener("unhandledrejection", (event) => report("error", ["unhandled rejection:", event.reason]));
+  report("info", [
+    `startup ${location.href} secureContext=${window.isSecureContext} cryptoSubtle=${Boolean(window.crypto && window.crypto.subtle)} WebSocket=${typeof window.WebSocket}`,
+  ]);
+
   // Tauri event names allow only [A-Za-z0-9-/:_], so groups use "/" instead of ".".
   const eventName = (member) => `bridge://${member.replace(/\./g, "/")}`;
   const listen = (member, listener) => {

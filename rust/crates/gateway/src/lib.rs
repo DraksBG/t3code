@@ -91,6 +91,11 @@ fn is_websocket_upgrade(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.eq_ignore_ascii_case("websocket"))
 }
 
+/// Path only: query strings carry wsTicket and other secrets.
+fn log_path(uri: &Uri) -> &str {
+    uri.path()
+}
+
 fn path_and_query(uri: &Uri) -> &str {
     uri.path_and_query().map_or("/", |pq| pq.as_str())
 }
@@ -133,9 +138,15 @@ async fn http(gateway: Gateway, request: Request<Body>) -> Response<Body> {
     for name in HOP_BY_HOP {
         parts.headers.remove(name);
     }
+    let (method, path) = (parts.method.clone(), log_path(&parts.uri).to_owned());
     match gateway.inner.http.request(Request::from_parts(parts, body)).await {
         Ok(response) => {
             let (mut parts, body) = response.into_parts();
+            if parts.status.is_client_error() || parts.status.is_server_error() {
+                tracing::info!(%method, %path, status = parts.status.as_u16(), "http");
+            } else {
+                tracing::debug!(%method, %path, status = parts.status.as_u16(), "http");
+            }
             for name in HOP_BY_HOP {
                 parts.headers.remove(name);
             }
@@ -168,9 +179,14 @@ async fn websocket(gateway: Gateway, request: Request<Body>) -> Response<Body> {
             upstream_request.headers_mut().append(name.clone(), value.clone());
         }
     }
+    let path = log_path(&parts.uri).to_owned();
     let (upstream, upstream_response) = match tokio_tungstenite::connect_async(upstream_request).await {
-        Ok(pair) => pair,
+        Ok(pair) => {
+            tracing::info!(%path, "websocket connected upstream");
+            pair
+        }
         Err(tokio_tungstenite::tungstenite::Error::Http(refused)) => {
+            tracing::info!(%path, status = refused.status().as_u16(), "websocket refused by upstream");
             // Upstream refused the handshake (bad token, origin...): relay its answer.
             let (p, body) = refused.into_parts();
             let mut response = Response::new(Body::from(body.unwrap_or_default()));

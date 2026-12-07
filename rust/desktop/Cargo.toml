@@ -15,7 +15,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 gateway = { path = "../crates/gateway" }
-tauri = { version = "2", features = [] }
+# devtools: the Web Inspector stays available in release builds while the port is young.
+tauri = { version = "2", features = ["devtools"] }
 tauri-plugin-dialog = "2"
 serde.workspace = true
 serde_json.workspace = true
@@ -33,3 +34,8 @@ url = "2"
 percent-encoding = "2"
 hmac = "0.12"
 sha2 = "0.10"
+aes-gcm = "0.10"
+base64 = "0.22"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }

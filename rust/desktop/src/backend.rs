@@ -38,6 +38,8 @@ pub struct BackendSpec {
     pub bootstrap: Bootstrap,
     /// Origins the server must accept besides upstream's desktop origins.
     pub extra_allowed_origins: Vec<String>,
+    /// Where the server's stdout/stderr go (appended); inherited when None.
+    pub log_file: Option<PathBuf>,
 }
 
 /// Inherited variables that would override the bootstrap. Upstream clears the
@@ -104,6 +106,13 @@ impl Backend {
             .arg(BOOTSTRAP_FD.to_string())
             .env("T3CODE_DEV_ALLOWED_ORIGINS", spec.extra_allowed_origins.join(","))
             .stdin(Stdio::null());
+        if let Some(path) = &spec.log_file {
+            if let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                if let Ok(err) = file.try_clone() {
+                    command.stdout(Stdio::from(file)).stderr(Stdio::from(err));
+                }
+            }
+        }
         for name in SCRUBBED_ENV {
             command.env_remove(name);
         }
@@ -332,6 +341,7 @@ mod tests {
             entry: PathBuf::from("ignored.mjs"),
             bootstrap: bootstrap(free_port().unwrap(), &dir),
             extra_allowed_origins: vec!["rscode://localhost".into()],
+            log_file: None,
         };
         let backend = Backend::start(&spec).unwrap();
         let line: serde_json::Value = serde_json::from_str(wait_for(&dir.join("out.txt")).trim()).unwrap();
@@ -370,7 +380,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("rscode-sup-{}", random_token()));
         std::fs::create_dir_all(&dir).unwrap();
         let Some(node) = fake_server(&dir, "1") else { return };
-        let spec = BackendSpec { node, entry: dir.join("unused"), bootstrap: bootstrap(free_port().unwrap(), &dir), extra_allowed_origins: vec![] };
+        let spec = BackendSpec { node, entry: dir.join("unused"), bootstrap: bootstrap(free_port().unwrap(), &dir), extra_allowed_origins: vec![], log_file: None };
         let gave_up = Arc::new(AtomicBool::new(false));
         let flag = gave_up.clone();
         let supervisor = Supervisor::start(spec, Duration::from_secs(10), move |_| flag.store(true, Ordering::SeqCst)).unwrap();
@@ -396,6 +406,7 @@ mod tests {
             entry: PathBuf::from("ignored.mjs"),
             bootstrap: bootstrap(free_port().unwrap(), &dir),
             extra_allowed_origins: vec![],
+            log_file: None,
         };
         let mut backend = Backend::start(&spec).unwrap();
         let started = Instant::now();

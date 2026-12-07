@@ -10,6 +10,7 @@ mod assets;
 mod auth;
 mod backend;
 mod bridge;
+mod catalog;
 mod token;
 
 use backend::{BackendSpec, Bootstrap, Supervisor};
@@ -200,18 +201,33 @@ fn open_outside(url: &url::Url) {
     }
 }
 
+/// Logs go to stderr and to <home>/logs/rscode.log (rewritten each launch),
+/// so a Finder-launched app still leaves a trail.
+fn init_logging(logs: &Path) {
+    use tracing_subscriber::fmt::writer::MakeWriterExt;
+    let filter = tracing_subscriber::EnvFilter::try_from_env("RSCODE_LOG").unwrap_or_else(|_| "info".into());
+    match std::fs::create_dir_all(logs).and_then(|_| std::fs::File::create(logs.join("rscode.log"))) {
+        Ok(file) => tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_ansi(false)
+            .with_writer(std::io::stderr.and(std::sync::Mutex::new(file)))
+            .init(),
+        Err(_) => tracing_subscriber::fmt().with_env_filter(filter).init(),
+    }
+}
+
 fn main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("RSCODE_LOG").unwrap_or_else(|_| "info".into()))
-        .init();
+    let home = resolve_home().unwrap_or_else(|e| fatal(&e));
+    let logs = home.join("logs");
+    init_logging(&logs);
     let spec_members = serde_json::from_str::<Vec<serde_json::Value>>(BRIDGE_SPEC).map(|s| s.len()).unwrap_or(0);
     tracing::info!(
         implemented = bridge::IMPLEMENTED_SYNC.len() + bridge::IMPLEMENTED_ASYNC.len(),
+        grouped = bridge::IMPLEMENTED_GROUPED.len(),
         upstream = spec_members,
         "desktopBridge members implemented in Rust"
     );
 
-    let home = resolve_home().unwrap_or_else(|e| fatal(&e));
     let node = resolve_node().unwrap_or_else(|e| fatal(&e));
     let entry = env_path("RSCODE_SERVER_ENTRY").unwrap_or_else(|| repo_root().join("apps/server/dist/bin.mjs"));
     if !entry.is_file() {
@@ -239,6 +255,7 @@ fn main() {
                 desktop_app_update: false,
             },
             extra_allowed_origins: vec![assets::ORIGIN.into()],
+            log_file: Some(logs.join("server.log")),
         },
         Duration::from_secs(120),
         alert_later,
@@ -276,6 +293,9 @@ fn main() {
         assets::SCHEME
     );
     let web_root = env_path("RSCODE_WEB_DIST").unwrap_or_else(|| repo_root().join("apps/web/dist"));
+    // A fresh server log per launch; the supervisor appends restarts to it.
+    let _ = std::fs::write(logs.join("server.log"), b"");
+    let _ = std::fs::write(logs.join("webview.log"), b"");
     let shell = Arc::new(bridge::Shell::new(format!("http://127.0.0.1:{node_port}"), secret.clone(), home));
     let supervisor = Arc::new(supervisor);
     let exit_supervisor = supervisor.clone();
@@ -290,7 +310,7 @@ fn main() {
             };
             assets::serve(&root, &request)
         })
-        .invoke_handler(tauri::generate_handler![bridge::bridge_call])
+        .invoke_handler(tauri::generate_handler![bridge::bridge_call, bridge::bridge_log])
         .setup(move |app| {
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::CustomProtocol(format!("{}/", assets::ORIGIN).parse()?))
                 .title("rscode")

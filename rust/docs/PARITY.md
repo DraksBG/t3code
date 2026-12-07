@@ -6,7 +6,7 @@ Source of truth: upstream TypeScript at the merged commit. Regenerate after ever
 | Surface | Total | Rust | Rust, unverified | Node via gateway | TODO | n/a macOS | Deferred |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Server RPC methods | 274 | 0 | 0 | 274 | 0 | 0 | 0 |
-| Desktop bridge members | 86 | 0 | 27 | 0 | 40 | 4 | 15 |
+| Desktop bridge members | 86 | 0 | 29 | 0 | 38 | 4 | 15 |
 | Desktop IPC channels | 147 | | | | | | |
 | SQLite migrations | 133 | | | | | | |
 
@@ -38,8 +38,8 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 | `getLocalEnvironmentBearerToken` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `getClientSettings` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
 | `setClientSettings` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` |  |
-| `getConnectionCatalog` | TODO |  | upstream encrypts the catalog with safeStorage (Keychain); port needs Keychain-backed encryption |
-| `setConnectionCatalog` | TODO |  | upstream encrypts the catalog with safeStorage (Keychain); port needs Keychain-backed encryption |
+| `getConnectionCatalog` | Rust (unverified on macOS) | `rust/desktop/src/catalog.rs` | AES-256-GCM with a Keychain key; SSH onboarding claims refused (remote deferred) |
+| `setConnectionCatalog` | Rust (unverified on macOS) | `rust/desktop/src/catalog.rs` | AES-256-GCM with a Keychain key; SSH onboarding claims refused (remote deferred) |
 | `discoverSshHosts` | Deferred (remote/mobile) |  | Remote access (SSH/Tailscale/LAN); phase 4 |
 | `resolveSshHost` | Deferred (remote/mobile) |  | Remote access (SSH/Tailscale/LAN); phase 4 |
 | `requestSnapShotPermissions` | TODO |  |  |
@@ -99,8 +99,8 @@ The Node server can only be removed once every server row is Rust, n/a or deferr
 | `installUpdate` | Rust (unverified on macOS) | `rust/desktop/src/bridge.rs` | updater disabled, as upstream without an updater |
 | `onUpdateState` | TODO |  |  |
 | `cliCommand` | TODO |  |  |
-| `webLinks` | TODO |  |  |
-| `appActivation` | TODO |  |  |
+| `webLinks` | TODO | `rust/desktop/src/bridge.rs` | setReady is a no-op (no deep links registered yet); onOpen never fires |
+| `appActivation` | TODO | `rust/desktop/src/bridge.rs` | setReady is a no-op; activation requests not supported yet |
 | `preview` | TODO |  |  |
 | `appleSpeech` | TODO |  |  |
 

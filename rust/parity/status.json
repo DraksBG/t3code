@@ -212,17 +212,29 @@
       "note": ""
     },
     "getConnectionCatalog": {
-      "status": "todo",
-      "note": "upstream encrypts the catalog with safeStorage (Keychain); port needs Keychain-backed encryption"
+      "status": "unverified",
+      "rust": "rust/desktop/src/catalog.rs",
+      "note": "AES-256-GCM with a Keychain key; SSH onboarding claims refused (remote deferred)"
     },
     "setConnectionCatalog": {
-      "status": "todo",
-      "note": "upstream encrypts the catalog with safeStorage (Keychain); port needs Keychain-backed encryption"
+      "status": "unverified",
+      "rust": "rust/desktop/src/catalog.rs",
+      "note": "AES-256-GCM with a Keychain key; SSH onboarding claims refused (remote deferred)"
     },
     "getPathForFile": {
       "status": "todo",
       "rust": "rust/desktop/bridge.js",
       "note": "returns an empty path (WKWebView exposes no paths); the UI falls back as upstream does without one"
+    },
+    "webLinks": {
+      "status": "todo",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": "setReady is a no-op (no deep links registered yet); onOpen never fires"
+    },
+    "appActivation": {
+      "status": "todo",
+      "rust": "rust/desktop/src/bridge.rs",
+      "note": "setReady is a no-op; activation requests not supported yet"
     }
   },
   "server": {}
